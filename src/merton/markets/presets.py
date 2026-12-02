@@ -1,0 +1,59 @@
+"""Named market configurations used throughout the experiments.
+
+Parameter values are stylized but in a realistic range for annualized equity
+data (risk premia of a few percent, volatilities of 10-30%).
+"""
+
+from __future__ import annotations
+
+import numpy as np
+
+from merton.markets.merton import MertonMarket
+
+RISK_FREE_RATE = 0.02
+
+
+def default_single_asset() -> MertonMarket:
+    """One stock index: 6% risk premium, 20% volatility (Sharpe ratio 0.3)."""
+    return MertonMarket.single_asset(mu=0.08, sigma=0.20, r=RISK_FREE_RATE)
+
+
+def short_sale_pair() -> MertonMarket:
+    """Two highly correlated assets, both with a *positive* risk premium.
+
+    The second asset is a noisier copy of the first with a lower premium, so the
+    optimal portfolio buys the first and *shorts* the second to hedge it:
+    with gamma = 2 the Merton weights are approximately (1.58, -0.92).
+    """
+    return MertonMarket.from_vols(
+        mu=[0.08, 0.06],
+        vols=[0.20, 0.20],
+        corr=[[1.0, 0.9], [0.9, 1.0]],
+        r=RISK_FREE_RATE,
+    )
+
+
+def factor_market(
+    n_assets: int,
+    seed: int = 0,
+    *,
+    factor_vol: float = 0.16,
+    factor_premium: float = 0.05,
+    alpha_scale: float = 0.005,
+) -> MertonMarket:
+    """Random one-factor (CAPM-like) market with ``n_assets`` correlated stocks.
+
+    excess return_i = beta_i * factor_premium + alpha_i
+    cov             = factor_vol^2 * beta beta' + diag(idiosyncratic variances)
+
+    Small alphas make the optimal portfolio deviate from pure factor exposure,
+    so the agent has to learn genuinely asset-specific weights.
+    """
+    rng = np.random.default_rng(seed)
+    betas = rng.uniform(0.6, 1.4, size=n_assets)
+    idio_vols = rng.uniform(0.10, 0.25, size=n_assets)
+    alphas = rng.normal(0.0, alpha_scale, size=n_assets)
+
+    excess = betas * factor_premium + alphas
+    cov = factor_vol**2 * np.outer(betas, betas) + np.diag(idio_vols**2)
+    return MertonMarket(r=RISK_FREE_RATE, mu=RISK_FREE_RATE + excess, cov=cov)

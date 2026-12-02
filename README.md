@@ -25,6 +25,21 @@ make test      # run the test suite
 make lint      # ruff checks
 ```
 
+## Usage
+
+```bash
+# Train one agent (reinforce | a2c | ppo | pathwise) on the development task
+uv run python scripts/run.py configs/dev.yaml --set agent.algo=ppo seed=0
+
+# Run a sweep (grid x seeds) in parallel; finished runs are skipped on restart
+uv run python scripts/sweep.py configs/dev.yaml
+
+make tune      # hyperparameter search on the development task
+make dev       # frozen hyperparameters, 10 seeds per algorithm
+```
+
+Hyperparameters are tuned once on the development task (single asset, γ = 2) using seeds that are never reported, then frozen in [`configs/agents/`](configs/agents) for every experiment.
+
 ## License
 
 [MIT](LICENSE)

@@ -1,0 +1,20 @@
+# PPO hyperparameters, frozen after tuning on configs/dev.yaml
+# (results/summary/tune_ppo_summary.csv, tune2_ppo_summary.csv).
+algo: ppo
+hidden: [64, 64]
+activation: tanh
+init_std: 1.0     # tuned over {0.1, 0.3, 0.5, 1.0}; capped at 1.0 (leverage bound |pi| <= 5)
+min_std: 0.01
+learn_std: false  # tuned over {true, false}
+normalize_obs: true
+lr: 1.0e-4        # tuned over {3e-5, 1e-4, 3e-4, 1e-3}
+anneal_lr: true
+batch_size: 4096
+max_grad_norm: 0.5
+normalize_advantages: true
+gae_lambda: 0.95
+vf_coef: 0.5
+ent_coef: 0.0
+n_epochs: 5       # tuned over {5, 10}
+n_minibatches: 8
+clip_coef: 0.2

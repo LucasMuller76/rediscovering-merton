@@ -1,0 +1,11 @@
+# Round 2 for REINFORCE: round 1 optimum was at the largest exploration std.
+base: ../dev.yaml
+name: tune2_reinforce
+agent:
+  algo: reinforce
+sweep:
+  seeds: [100, 101, 102]
+  grid:
+    agent.lr: [3.0e-4, 1.0e-3]
+    agent.init_std: [0.3, 0.5, 1.0]
+    agent.learn_std: [true, false]

@@ -1,0 +1,21 @@
+# Development task: the only task used for hyperparameter tuning (seeds 100-102,
+# configs/tuning/). With the frozen presets in configs/agents/, this file is then
+# re-run on the reporting seeds 0-9 to check the acceptance criterion.
+# One risky asset (mu = 8%, sigma = 20%, r = 2%), gamma = 2  =>  pi* = 0.75.
+name: dev
+seed: 0
+task:
+  kind: merton
+  market: default_single_asset
+  gamma: 2.0
+  horizon: 1.0
+  n_steps: 12
+agent:
+  algo: ppo
+train:
+  iterations: 500
+  eval_every: 25
+sweep:
+  seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+  grid:
+    agent.algo: [reinforce, a2c, ppo, pathwise]

@@ -1,0 +1,12 @@
+# Round 2 for PPO: round 1 optima were at the grid edges (lowest lr, largest std).
+base: ../dev.yaml
+name: tune2_ppo
+agent:
+  algo: ppo
+  n_epochs: 5
+sweep:
+  seeds: [100, 101, 102]
+  grid:
+    agent.lr: [3.0e-5, 1.0e-4]
+    agent.init_std: [0.3, 0.5, 1.0]
+    agent.learn_std: [true, false]

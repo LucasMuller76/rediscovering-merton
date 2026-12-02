@@ -1,0 +1,11 @@
+# Hyperparameter search for A2C on the development task (3 seeds per point).
+base: ../dev.yaml
+name: tune_a2c
+agent:
+  algo: a2c
+sweep:
+  seeds: [100, 101, 102]
+  grid:
+    agent.lr: [3.0e-4, 1.0e-3, 3.0e-3, 1.0e-2]
+    agent.init_std: [0.1, 0.3]
+    agent.gae_lambda: [0.95, 1.0]

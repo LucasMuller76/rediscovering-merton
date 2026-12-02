@@ -1,0 +1,9 @@
+# Learning-rate search for the pathwise reference on the development task (3 seeds per point).
+base: ../dev.yaml
+name: tune_pathwise
+agent:
+  algo: pathwise
+sweep:
+  seeds: [100, 101, 102]
+  grid:
+    agent.lr: [3.0e-4, 1.0e-3, 3.0e-3, 1.0e-2]

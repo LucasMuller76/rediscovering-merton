@@ -1,0 +1,11 @@
+# Hyperparameter search for PPO on the development task (3 seeds per point).
+base: ../dev.yaml
+name: tune_ppo
+agent:
+  algo: ppo
+sweep:
+  seeds: [100, 101, 102]
+  grid:
+    agent.lr: [1.0e-4, 3.0e-4, 1.0e-3]
+    agent.n_epochs: [5, 10]
+    agent.init_std: [0.1, 0.3]

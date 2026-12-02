@@ -1,0 +1,10 @@
+# Pathwise (model-based reference) hyperparameters, frozen after tuning on configs/dev.yaml
+# (results/summary/tune_pathwise_summary.csv, tune2_pathwise_summary.csv).
+algo: pathwise
+hidden: [64, 64]
+activation: tanh
+normalize_obs: true
+lr: 3.0e-2        # tuned over {3e-4, 1e-3, 3e-3, 1e-2, 3e-2, 1e-1}
+anneal_lr: true
+batch_size: 4096
+max_grad_norm: 0.5

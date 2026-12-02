@@ -1,0 +1,20 @@
+# A2C hyperparameters, frozen after tuning on configs/dev.yaml
+# (results/summary/tune_a2c_summary.csv, tune2_a2c_summary.csv).
+# Note: with a terminal-only reward and gae_lambda = 1, A2C's advantage G - V(s_t)
+# coincides with REINFORCE with a value baseline; the methods differ on tasks with
+# intermediate rewards (consumption).
+algo: a2c
+hidden: [64, 64]
+activation: tanh
+init_std: 1.0     # tuned over {0.1, 0.3, 0.5, 1.0}
+min_std: 0.01
+learn_std: true   # tuned over {true, false}
+normalize_obs: true
+lr: 1.0e-3        # tuned over {3e-4, 1e-3, 3e-3, 1e-2}
+anneal_lr: true
+batch_size: 4096
+max_grad_norm: 0.5
+normalize_advantages: true
+gae_lambda: 1.0   # tuned over {0.95, 1.0}
+vf_coef: 0.5
+ent_coef: 0.0

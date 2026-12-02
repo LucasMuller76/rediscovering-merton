@@ -1,0 +1,9 @@
+# Round 2 for the pathwise reference: round 1 optimum was at the largest learning rate.
+base: ../dev.yaml
+name: tune2_pathwise
+agent:
+  algo: pathwise
+sweep:
+  seeds: [100, 101, 102]
+  grid:
+    agent.lr: [1.0e-2, 3.0e-2, 1.0e-1]

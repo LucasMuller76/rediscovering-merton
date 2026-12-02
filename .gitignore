@@ -1,0 +1,38 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Environments
+.venv/
+.env
+
+# Tooling caches
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# Experiment outputs (raw runs are reproducible; aggregated summaries are committed)
+results/*
+!results/summary/
+runs/
+checkpoints/
+
+# LaTeX build artifacts (main.pdf is committed)
+paper/*.aux
+paper/*.log
+paper/*.out
+paper/*.bbl
+paper/*.blg
+paper/*.toc
+paper/*.synctex.gz
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+
+# Local assistant settings
+.claude/

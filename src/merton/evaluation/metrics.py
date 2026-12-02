@@ -76,6 +76,17 @@ def _ce_slope(env: VectorEnv, mean_utility: float, rel_step: float = 1e-6) -> fl
 
 
 @torch.no_grad()
+def visited_states(env: VectorEnv, policy_fn: PolicyFn) -> torch.Tensor:
+    """All observations at which ``policy_fn`` acts in one batch of episodes, (T * B, obs_dim)."""
+    obs = env.reset()
+    states = []
+    for _ in range(env.n_steps):
+        states.append(obs)
+        obs, _, _ = env.step(policy_fn(obs))
+    return torch.cat(states)
+
+
+@torch.no_grad()
 def policy_rmse(policy_fn: PolicyFn, optimal_fn: PolicyFn, obs: torch.Tensor) -> float:
     """Root-mean-square distance between two policies' actions over a set of states."""
     diff = policy_fn(obs) - optimal_fn(obs)

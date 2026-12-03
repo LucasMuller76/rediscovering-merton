@@ -1,0 +1,10 @@
+# E2b: two highly correlated assets (rho = 0.9), both with a positive risk premium.
+# The optimal portfolio (1.58, -0.92) shorts the second asset to hedge the first.
+base: ../dev.yaml
+name: e2_short_sale
+task:
+  market: short_sale_pair
+sweep:
+  seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+  grid:
+    agent.algo: [reinforce, a2c, ppo, pathwise]

@@ -1,0 +1,9 @@
+# E1a: single-asset Merton problem across risk aversions.
+# pi*(gamma) = (mu - r) / (gamma sigma^2) = 1.5 / gamma for mu = 8%, r = 2%, sigma = 20%.
+base: ../dev.yaml
+name: e1_gamma
+sweep:
+  seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+  grid:
+    task.gamma: [1.0, 1.5, 2.0, 3.0, 5.0, 8.0]
+    agent.algo: [reinforce, a2c, ppo, pathwise]

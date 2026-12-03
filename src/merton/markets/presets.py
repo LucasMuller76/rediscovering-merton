@@ -13,9 +13,14 @@ from merton.markets.merton import MertonMarket
 RISK_FREE_RATE = 0.02
 
 
+def single_asset(mu: float = 0.08, sigma: float = 0.20, r: float = RISK_FREE_RATE) -> MertonMarket:
+    """One risky asset with expected return ``mu`` and volatility ``sigma``."""
+    return MertonMarket.single_asset(mu=mu, sigma=sigma, r=r)
+
+
 def default_single_asset() -> MertonMarket:
     """One stock index: 6% risk premium, 20% volatility (Sharpe ratio 0.3)."""
-    return MertonMarket.single_asset(mu=0.08, sigma=0.20, r=RISK_FREE_RATE)
+    return single_asset()
 
 
 def short_sale_pair() -> MertonMarket:

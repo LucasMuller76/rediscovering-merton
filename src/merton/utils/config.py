@@ -26,6 +26,8 @@ class TaskConfig:
     gamma: float = 2.0
     horizon: float = 1.0
     n_steps: int = 12
+    rho: float = 0.02  # consumption tasks only: subjective discount rate per year
+    bequest: float = 1.0  # consumption tasks only: weight of the utility of terminal wealth
     max_leverage: float = 5.0
     init_log_wealth_spread: float = 0.0  # training only; evaluation always starts at w0
 

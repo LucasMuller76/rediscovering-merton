@@ -104,7 +104,8 @@ def collect_results(sweep_dir: str | Path) -> pd.DataFrame:
             config = pd.json_normalize(yaml.safe_load(fh), sep=".").iloc[0].to_dict()
         with open(final_path) as fh:
             final = json.load(fh)
-        final.pop("optimal_action", None)
+        optimal = final.pop("optimal_action", None) or []
+        final.update({f"optimal_{k}": value for k, value in enumerate(optimal)})
         rows.append({"run_id": final_path.parent.name, **config, **final})
     return pd.DataFrame(rows)
 
@@ -114,11 +115,8 @@ def summarize(results: pd.DataFrame, by: list[str]) -> pd.DataFrame:
     rows = []
     for key, group in results.groupby(by, dropna=False):
         key = key if isinstance(key, tuple) else (key,)
-        losses = group["welfare_loss_bps"].to_numpy()
-        if len(losses) >= 2:
-            loss, lo, hi = stratified_bootstrap_ci(losses, n_boot=2000)
-        else:
-            loss, lo, hi = float(losses[0]), float("nan"), float("nan")
+        loss, lo, hi = _iqm_ci(group["welfare_loss_bps"].to_numpy())
+        rmse, rmse_lo, rmse_hi = _iqm_ci(group["policy_rmse"].to_numpy())
         rows.append(
             {
                 **dict(zip(by, key, strict=True)),
@@ -126,8 +124,19 @@ def summarize(results: pd.DataFrame, by: list[str]) -> pd.DataFrame:
                 "loss_iqm_bps": loss,
                 "loss_ci_low": lo,
                 "loss_ci_high": hi,
-                "rmse_iqm": float(iqm(group["policy_rmse"].to_numpy())),
+                "rmse_iqm": rmse,
+                "rmse_ci_low": rmse_lo,
+                "rmse_ci_high": rmse_hi,
                 "rmse_max": float(np.max(group["policy_rmse"])),
+                "wealth_sensitivity_iqm": float(iqm(group["wealth_sensitivity"].to_numpy())),
+                "train_time_mean_s": float(group["train_time_s"].mean()),
             }
         )
     return pd.DataFrame(rows).sort_values("loss_iqm_bps").reset_index(drop=True)
+
+
+def _iqm_ci(values: np.ndarray) -> tuple[float, float, float]:
+    """IQM with a 95% stratified-bootstrap CI (no interval for a single run)."""
+    if len(values) < 2:
+        return float(values[0]), float("nan"), float("nan")
+    return stratified_bootstrap_ci(values, n_boot=2000)

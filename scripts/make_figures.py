@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SUMMARY = ROOT / "results" / "summary"
 PDF_DIR = ROOT / "paper" / "figures"
 PNG_DIR = ROOT / "assets"
-README_FIGURES = {"e1_gamma_sweep", "e2_weights"}
+README_FIGURES = {"e1_gamma_sweep", "e2_weights", "e3_consumption_profiles"}
 
 
 def table(name: str) -> pd.DataFrame:
@@ -35,6 +35,10 @@ def table(name: str) -> pd.DataFrame:
     if not path.exists():
         raise FileNotFoundError(path.relative_to(ROOT))
     return pd.read_csv(path)
+
+
+def at_rho(frame: pd.DataFrame, rho: float) -> pd.DataFrame:
+    return frame[frame["task.rho"] == rho]
 
 
 FIGURES: dict[str, Callable] = {
@@ -48,6 +52,21 @@ FIGURES: dict[str, Callable] = {
         table("e2_short_sale_actions"), table("e2_factor_actions")
     ),
     "e2_dimension": lambda: F.dimension_scaling(table("e2_factor_summary")),
+    "e3_consumption_profiles": lambda: F.consumption_profiles(table("e3_consumption_profiles")),
+    "e3_exploration_bias": lambda: F.exploration_bias(
+        table("e3_consumption_profiles"),
+        gamma=2.0,
+        rho=0.02,
+        corrected=table("e3_consumption_corrected"),
+    ),
+    "e3_summary": lambda: F.consumption_summary(
+        table("e3_consumption_actions"),
+        table("e3_consumption_summary"),
+        table("e3_consumption_corrected"),
+    ),
+    "e3_learning_curves": lambda: F.learning_curves(  # gamma = 5, where the agents fail
+        at_rho(table("e3_consumption_curves"), 0.02), gamma=5.0, optimal=0.3, optimum_in_legend=True
+    ),
 }
 
 

@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import itertools
 import math
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from matplotlib.lines import Line2D
+from matplotlib.ticker import LogLocator
 
 from merton.benchmarks.closed_form import merton_fraction
 from merton.markets.merton import MertonMarket
@@ -56,37 +58,48 @@ def _log_gamma_axis(ax, gammas) -> None:
 # --- E1 ------------------------------------------------------------------------------------
 
 
+def _risky_share_vs_gamma(
+    ax, actions: pd.DataFrame, algos: list[str], market: MertonMarket, *, annotate: bool = True
+) -> None:
+    """Merton's pi* as a curve over gamma, with each algorithm's learned share (IQM, 95% CI)."""
+    gammas = sorted(actions["task.gamma"].unique())
+    grid = np.geomspace(min(gammas) * 0.9, max(gammas) * 1.12, 200)
+    ax.plot(grid, [merton_fraction(market, g)[0] for g in grid], color=S.INK, lw=1.2, zorder=2)
+    if annotate:
+        # The curve decreases, so the upper-right corner is always empty; the leader line
+        # meets the curve between the first two gammas, away from the markers.
+        anchor = math.sqrt(gammas[0] * gammas[1]) if len(gammas) > 1 else gammas[0]
+        ax.annotate(
+            "π* = (μ − r) / (γσ²)",
+            xy=(anchor, merton_fraction(market, anchor)[0]),
+            xytext=(0.97, 0.84),
+            textcoords="axes fraction",
+            ha="right",
+            va="center",
+            color=S.INK,
+            fontsize=7.5,
+            arrowprops={"arrowstyle": "-", "color": S.INK_SECONDARY, "lw": 0.6},
+        )
+    offsets = np.exp(S.dodge(len(algos), 0.16))
+    for algo, factor in zip(algos, offsets, strict=True):
+        a = actions[actions[ALGO] == algo].sort_values("task.gamma")
+        x = a["task.gamma"] * factor
+        S.errorbar(ax, x, a.learned_iqm, a.learned_ci_low, a.learned_ci_high, algo)
+    _log_gamma_axis(ax, gammas)
+    ax.set_ylim(0, None)
+
+
 def gamma_sweep(actions: pd.DataFrame, summary: pd.DataFrame) -> plt.Figure:
     """(a) learned risky share vs Merton's formula across gamma; (b) welfare loss."""
-    market = default_single_asset()
     algos = _present(actions)
     gammas = sorted(actions["task.gamma"].unique())
     fig, (ax_pi, ax_loss) = plt.subplots(
         1, 2, figsize=(S.FULL_WIDTH, 2.45), gridspec_kw={"width_ratios": [1.2, 1], "wspace": 0.3}
     )
-
-    grid = np.geomspace(min(gammas) * 0.9, max(gammas) * 1.12, 200)
-    ax_pi.plot(grid, [merton_fraction(market, g)[0] for g in grid], color=S.INK, lw=1.2, zorder=2)
-    # The curve decreases, so the upper-right corner is always empty; the leader line
-    # meets the curve between the first two gammas, away from the markers.
-    anchor = math.sqrt(gammas[0] * gammas[1]) if len(gammas) > 1 else gammas[0]
-    ax_pi.annotate(
-        "π* = (μ − r) / (γσ²)",
-        xy=(anchor, merton_fraction(market, anchor)[0]),
-        xytext=(0.97, 0.84),
-        textcoords="axes fraction",
-        ha="right",
-        va="center",
-        color=S.INK,
-        fontsize=7.5,
-        arrowprops={"arrowstyle": "-", "color": S.INK_SECONDARY, "lw": 0.6},
-    )
+    _risky_share_vs_gamma(ax_pi, actions, algos, default_single_asset())
 
     offsets = np.exp(S.dodge(len(algos), 0.16))
     for algo, factor in zip(algos, offsets, strict=True):
-        a = actions[actions[ALGO] == algo].sort_values("task.gamma")
-        x = a["task.gamma"] * factor
-        S.errorbar(ax_pi, x, a.learned_iqm, a.learned_ci_low, a.learned_ci_high, algo)
         s = summary[summary[ALGO] == algo].sort_values("task.gamma")
         S.errorbar(
             ax_loss,
@@ -98,9 +111,7 @@ def gamma_sweep(actions: pd.DataFrame, summary: pd.DataFrame) -> plt.Figure:
             label=False,
         )
 
-    for ax in (ax_pi, ax_loss):
-        _log_gamma_axis(ax, gammas)
-    ax_pi.set_ylim(0, None)
+    _log_gamma_axis(ax_loss, gammas)
     ax_pi.set_ylabel("Risky share π")
     ax_pi.set_title("(a) Learned vs. optimal risky share")
     S.loss_axis(ax_loss, top=summary["loss_ci_high"].max())
@@ -223,8 +234,13 @@ def policy_surfaces(
     return fig
 
 
-def learning_curves(curves: pd.DataFrame, gamma: float, optimal: float) -> plt.Figure:
-    """Welfare loss and learned risky share vs simulated episodes (IQM, 95% CI band)."""
+def learning_curves(
+    curves: pd.DataFrame, gamma: float, optimal: float, *, optimum_in_legend: bool = False
+) -> plt.Figure:
+    """Welfare loss and learned risky share vs simulated episodes (IQM, 95% CI band).
+
+    The optimal share is labeled on its line, or in the legend when the curves crowd it.
+    """
     frame = curves[curves["task.gamma"] == gamma] if "task.gamma" in curves else curves
     algos = _present(frame)
     fig, (ax_loss, ax_pi) = plt.subplots(
@@ -242,16 +258,17 @@ def learning_curves(curves: pd.DataFrame, gamma: float, optimal: float) -> plt.F
                 x, a[f"{metric}_low"], a[f"{metric}_high"], color=S.COLORS[algo], alpha=0.12, lw=0
             )
     ax_pi.axhline(optimal, color=S.INK, lw=1.0, zorder=2)
-    ax_pi.annotate(
-        f"π* = {optimal:g}",
-        xy=(1.0, optimal),
-        xycoords=("axes fraction", "data"),
-        xytext=(-2, -9),
-        textcoords="offset points",
-        ha="right",
-        fontsize=7.5,
-        color=S.INK,
-    )
+    if not optimum_in_legend:
+        ax_pi.annotate(
+            f"π* = {optimal:g}",
+            xy=(1.0, optimal),
+            xycoords=("axes fraction", "data"),
+            xytext=(-2, -9),
+            textcoords="offset points",
+            ha="right",
+            fontsize=7.5,
+            color=S.INK,
+        )
     S.loss_axis(ax_loss)
     ax_loss.set_ylim(0, None)
     ax_loss.set_ylabel("Welfare loss (bps per year)")
@@ -268,6 +285,8 @@ def learning_curves(curves: pd.DataFrame, gamma: float, optimal: float) -> plt.F
         )
         for a in algos
     ]
+    if optimum_in_legend:
+        handles.insert(0, Line2D([], [], color=S.INK, lw=1.0, label=f"Merton π* = {optimal:g}"))
     S.figure_legend(fig, handles, [h.get_label() for h in handles])
     return fig
 
@@ -361,3 +380,249 @@ def dimension_scaling(summary: pd.DataFrame) -> plt.Figure:
     handles = _algo_handles(algos)
     S.figure_legend(fig, handles, [h.get_label() for h in handles])
     return fig
+
+
+# --- E3 ------------------------------------------------------------------------------------
+
+GAMMA, RHO = "task.gamma", "task.rho"
+
+
+def _task_rows(frame: pd.DataFrame, gamma: float, rho: float) -> pd.DataFrame:
+    return frame[np.isclose(frame[GAMMA], gamma) & np.isclose(frame[RHO], rho)]
+
+
+def _consumption_axis(ax) -> None:
+    """Percent per year on a log scale, so a constant factor is a constant gap."""
+    ax.set_yscale("log")
+    ax.yaxis.set_major_locator(LogLocator(subs=(1.0, 2.0, 5.0)))
+    ax.yaxis.set_major_formatter(S.PLAIN)
+    ax.yaxis.set_minor_locator(plt.NullLocator())
+
+
+def _years_axis(ax, horizon: float) -> None:
+    ax.set_xlim(0, horizon)
+    ax.set_xticks(np.linspace(0, horizon, 6))
+    ax.xaxis.set_major_formatter(S.PLAIN)
+
+
+def _profile(ax, rows: pd.DataFrame, column: str, algo: str, *, index=0, n_series=1, **style):
+    """IQM over seeds of a consumption profile (in %), with its 95% CI band."""
+    x = rows["time"]
+    line = {"color": S.COLORS[algo], "lw": 1.3, "zorder": 3}
+    if style.pop("markers", True):  # staggered, so coinciding paths stay distinguishable
+        every = 2 * n_series
+        line.update(marker=S.MARKERS[algo], markevery=(2 * index, every), ms=3.5)
+        line.update(mec=S.SURFACE, mew=0.6)
+    line.update(style)
+    ax.plot(x, 100 * rows[f"{column}_iqm"], **line)
+    low, high = (100 * rows[f"{column}_{bound}"] for bound in ("low", "high"))
+    ax.fill_between(x, low, high, color=S.COLORS[algo], alpha=0.12, lw=0, zorder=1)
+
+
+def _optimum(ax, rows: pd.DataFrame) -> None:
+    """The exact optimum; every algorithm's rows carry the same values."""
+    first = rows[rows[ALGO] == rows[ALGO].iloc[0]].sort_values("step")
+    ax.plot(first["time"], 100 * first["optimal"], color=S.INK, lw=1.1, zorder=5)
+
+
+def consumption_profiles(profiles: pd.DataFrame, horizon: float = 10.0) -> plt.Figure:
+    """Learned vs optimal consumption over the horizon, one panel per (gamma, rho).
+
+    The learned paths are those of the deterministic policies (the mean action), as
+    evaluated, at the states visited by the optimal investor.
+    """
+    frame = profiles[profiles["quantity"] == "consumption"]
+    algos = _present(frame)
+    gammas, rhos = np.sort(frame[GAMMA].unique()), np.sort(frame[RHO].unique())
+    fig, axes = plt.subplots(
+        len(rhos),
+        len(gammas),
+        figsize=(S.FULL_WIDTH, 0.4 + 1.85 * len(rhos)),
+        sharex=True,
+        sharey=True,
+        squeeze=False,
+        gridspec_kw={"wspace": 0.08, "hspace": 0.32},
+    )
+    for (row, rho), (col, gamma) in itertools.product(enumerate(rhos), enumerate(gammas)):
+        ax, rows = axes[row, col], _task_rows(frame, gamma, rho)
+        for i, algo in enumerate(algos):
+            a = rows[rows[ALGO] == algo].sort_values("step")
+            _profile(ax, a, "learned", algo, index=i, n_series=len(algos))
+        _optimum(ax, rows)
+        ax.set_title(f"γ = {gamma:g}, ρ = {100 * rho:g}%")
+        _consumption_axis(ax)
+        _years_axis(ax, horizon)
+        if row == len(rhos) - 1:
+            ax.set_xlabel("Years")
+        if col == 0:
+            ax.set_ylabel("Consumption (% of wealth/yr)")
+
+    handles = [_theory_handle("Optimum (exact)")]
+    handles += [
+        Line2D(
+            [], [], color=S.COLORS[a], marker=S.MARKERS[a], ms=3.5, mec=S.SURFACE, label=S.LABELS[a]
+        )
+        for a in algos
+    ]
+    S.figure_legend(fig, handles, [h.get_label() for h in handles], y=S.legend_y(fig))
+    return fig
+
+
+def exploration_bias(
+    profiles: pd.DataFrame,
+    gamma: float,
+    rho: float,
+    corrected: pd.DataFrame | None = None,
+    horizon: float = 10.0,
+) -> plt.Figure:
+    """Consumption of the deterministic policy vs the mean consumption of the stochastic one.
+
+    The consumption action u enters as exp(u): with exploration noise of std s the
+    stochastic policy consumes exp(u + s^2 / 2) / T on average, but its mean action
+    only the median, exp(u) / T, a factor e^{-s^2 / 2} less at every date. Only agents
+    trained with sampled actions are shown; given the corrected-loss table, each
+    panel's title reports the learned s (IQM over seeds).
+    """
+    frame = _task_rows(profiles[profiles["quantity"] == "consumption"], gamma, rho)
+    algos = [a for a in _present(frame) if a != "pathwise"]
+    stds = {}
+    if corrected is not None:
+        rows = _task_rows(corrected, gamma, rho)
+        stds = dict(zip(rows[ALGO], rows["consumption_std_iqm"], strict=True))
+    fig, axes = plt.subplots(
+        1,
+        len(algos),
+        figsize=(S.FULL_WIDTH, 2.1),
+        sharey=True,
+        squeeze=False,
+        gridspec_kw={"wspace": 0.08},
+    )
+    for ax, algo in zip(axes[0], algos, strict=True):
+        a = frame[frame[ALGO] == algo].sort_values("step")
+        _profile(ax, a, "stochastic_mean", algo, markers=False, ls=(0, (3.5, 1.8)))
+        _profile(ax, a, "learned", algo, markevery=(0, 4))
+        _optimum(ax, a)
+        title = S.LABELS[algo]
+        if algo in stds:
+            title += f"  (s = {stds[algo]:.2f})"
+        ax.set_title(title)
+        _consumption_axis(ax)
+        _years_axis(ax, horizon)
+        ax.set_xlabel("Years")
+    axes[0, 0].set_ylabel("Consumption (% of wealth/yr)")
+
+    dashed = (0, (3.5, 1.8))
+    handles = [
+        _theory_handle("Optimum (exact)"),
+        Line2D([], [], color=S.INK_SECONDARY, lw=1.3, label="Mean action, as evaluated"),
+        Line2D(
+            [], [], color=S.INK_SECONDARY, lw=1.3, ls=dashed, label="Stochastic policy, on average"
+        ),
+    ]
+    S.figure_legend(fig, handles, [h.get_label() for h in handles], y=S.legend_y(fig))
+    return fig
+
+
+def consumption_summary(
+    actions: pd.DataFrame,
+    summary: pd.DataFrame,
+    corrected: pd.DataFrame,
+    market: MertonMarket | None = None,
+) -> plt.Figure:
+    """Per discount rate: (left) learned vs optimal risky share; (right) welfare loss.
+
+    Filled markers: the policies as trained (mean action). Open markers: the same
+    policies with the mean-corrected consumption of :func:`exploration_bias`.
+    """
+    market = market or default_single_asset()
+    algos = _present(summary)
+    gammas, rhos = sorted(summary[GAMMA].unique()), np.sort(summary[RHO].unique())
+    fig, axes = plt.subplots(
+        len(rhos),
+        2,
+        figsize=(S.FULL_WIDTH, 0.45 + 2.0 * len(rhos)),
+        sharex=True,
+        squeeze=False,
+        gridspec_kw={"width_ratios": [1, 1.25], "wspace": 0.3, "hspace": 0.38},
+    )
+    top = max(summary["loss_ci_high"].max(), summary["loss_iqm_bps"].max())
+    offsets = np.exp(S.dodge(len(algos), 0.18))
+    letters = iter("abcdefgh")
+    for row, rho in enumerate(rhos):
+        ax_pi, ax_loss = axes[row]
+        at_rho = actions[np.isclose(actions[RHO], rho) & (actions["asset"] == 0)]
+        _risky_share_vs_gamma(ax_pi, at_rho, algos, market, annotate=row == 0)
+        ax_pi.set_ylabel("Risky share π")
+        ax_pi.set_title(f"({next(letters)}) Risky share, ρ = {100 * rho:g}%")
+
+        for algo, factor in zip(algos, offsets, strict=True):
+            s = summary[(summary[ALGO] == algo) & np.isclose(summary[RHO], rho)]
+            s = s.sort_values(GAMMA)
+            x = s[GAMMA] * factor
+            S.errorbar(ax_loss, x, s.loss_iqm_bps, s.loss_ci_low, s.loss_ci_high, algo, label=False)
+            c = corrected[(corrected[ALGO] == algo) & np.isclose(corrected[RHO], rho)]
+            if c.empty:  # agents evaluated as trained (pathwise) have nothing to correct
+                continue
+            both = s.merge(c, on=GAMMA, suffixes=("", "_corrected"))
+            x = both[GAMMA] * factor
+            ax_loss.vlines(
+                x,
+                both.loss_iqm_bps_corrected,
+                both.loss_iqm_bps,
+                color=S.COLORS[algo],
+                lw=0.6,
+                alpha=0.6,
+                zorder=2,
+            )
+            S.errorbar(
+                ax_loss,
+                x,
+                both.loss_iqm_bps_corrected,
+                both.loss_ci_low_corrected,
+                both.loss_ci_high_corrected,
+                algo,
+                label=False,
+                hollow=True,
+            )
+        S.loss_axis(ax_loss, top=top)
+        _log_gamma_axis(ax_loss, gammas)
+        ax_loss.set_ylabel("Welfare loss (bps per year)")
+        ax_loss.set_title(f"({next(letters)}) Certainty-equivalent loss, ρ = {100 * rho:g}%")
+    for ax in axes[:-1].ravel():
+        ax.set_xlabel("")
+
+    _label_dumbbell(axes[0, 1], summary, corrected, algos, offsets, rhos[0])
+
+    handles = [_theory_handle("Merton π* (closed form)"), *_algo_handles(algos)]
+    S.figure_legend(fig, handles, [h.get_label() for h in handles], y=S.legend_y(fig))
+    return fig
+
+
+def _label_dumbbell(ax, summary, corrected, algos, offsets, rho: float) -> None:
+    """Name the two ends of one pair directly: the last corrected algorithm, middle gamma."""
+    labelled = [a for a in algos if a in set(corrected[ALGO])]
+    if not labelled:
+        return
+    algo = labelled[-1]
+    factor = offsets[algos.index(algo)]
+    gammas = sorted(summary[GAMMA].unique())
+    gamma = gammas[len(gammas) // 2]
+    ends = {
+        "as trained": summary[(summary[ALGO] == algo) & np.isclose(summary[GAMMA], gamma)],
+        "mean-corrected": corrected[
+            (corrected[ALGO] == algo) & np.isclose(corrected[GAMMA], gamma)
+        ],
+    }
+    for text, rows in ends.items():
+        rows = rows[np.isclose(rows[RHO], rho)]
+        if rows.empty:
+            continue
+        ax.annotate(
+            text,
+            xy=(gamma * factor, rows["loss_iqm_bps"].iloc[0]),
+            xytext=(6, 0),
+            textcoords="offset points",
+            va="center",
+            fontsize=6.5,
+            color=S.INK_SECONDARY,
+        )

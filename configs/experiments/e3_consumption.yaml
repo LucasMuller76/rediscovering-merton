@@ -1,0 +1,18 @@
+# E3: consumption and investment (Merton, 1971) over ten years, quarterly decisions.
+# CRRA utility of consumption discounted at rate rho, plus the utility of terminal
+# wealth (bequest weight 1). The optimal portfolio is pi* = (mu - r) / (gamma sigma^2);
+# the optimal consumption rate rises from about 10% to 80% of wealth per year.
+base: ../dev.yaml
+name: e3_consumption
+task:
+  kind: consumption
+  market: default_single_asset
+  horizon: 10.0
+  n_steps: 40
+  bequest: 1.0
+sweep:
+  seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+  grid:
+    task.gamma: [1.0, 2.0, 5.0]
+    task.rho: [0.02, 0.08]
+    agent.algo: [reinforce, a2c, ppo, pathwise]

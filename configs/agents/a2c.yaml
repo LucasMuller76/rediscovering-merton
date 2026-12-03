@@ -1,8 +1,8 @@
 # A2C hyperparameters, frozen after tuning on configs/dev.yaml
 # (results/summary/tune_a2c_summary.csv, tune2_a2c_summary.csv).
-# Note: with a terminal-only reward and gae_lambda = 1, A2C's advantage G - V(s_t)
-# coincides with REINFORCE with a value baseline; the methods differ on tasks with
-# intermediate rewards (consumption).
+# Note: with gae_lambda = 1 (and no discounting) A2C's advantage is the return-to-go
+# minus V(s_t), so A2C coincides with REINFORCE with a value baseline on every task,
+# terminal or dense rewards alike; the two differ only for gae_lambda < 1.
 algo: a2c
 hidden: [64, 64]
 activation: tanh

@@ -1,5 +1,6 @@
 import json
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -40,6 +41,15 @@ def test_training_is_reproducible(algo):
     for key in ("welfare_loss_bps", "action_0", "policy_rmse"):
         assert first[key] == second[key]
     assert first["action_0"] != other["action_0"]
+
+
+@pytest.mark.parametrize("algo", ["reinforce", "a2c", "ppo", "pathwise"])
+def test_agents_train_on_the_consumption_task(algo):
+    cfg = small_config(algo, kind="consumption", horizon=2.0, n_steps=4)
+    first, second = train(cfg).final, train(cfg).final
+    assert first["optimal_action"] is None  # consumption changes over time
+    for key in ("welfare_loss_bps", "action_0", "action_1", "policy_rmse"):
+        assert np.isfinite(first[key]) and first[key] == second[key]
 
 
 def test_run_experiment_writes_a_complete_record(tmp_path):

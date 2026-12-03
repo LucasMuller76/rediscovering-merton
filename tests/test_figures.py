@@ -1,5 +1,7 @@
 """Smoke tests: every figure builds from tables shaped like results/summary and saves."""
 
+import itertools
+
 import matplotlib
 
 matplotlib.use("Agg")
@@ -10,6 +12,11 @@ import pandas as pd  # noqa: E402
 import pytest  # noqa: E402
 
 from merton.benchmarks.closed_form import merton_fraction  # noqa: E402
+from merton.benchmarks.consumption import (  # noqa: E402
+    continuous_consumption_rate,
+    optimal_consumption_rates,
+)
+from merton.markets.consumption import ConsumptionProblem  # noqa: E402
 from merton.markets.presets import default_single_asset  # noqa: E402
 from merton.plotting import figures as F  # noqa: E402
 from merton.plotting import style as S  # noqa: E402
@@ -17,6 +24,9 @@ from merton.plotting import style as S  # noqa: E402
 ALGO = "agent.algo"
 ALGOS = list(S.ALGORITHMS)
 N_ASSETS = "task.market_kwargs.n_assets"
+GAMMAS, RHOS = (1.0, 2.0, 5.0), (0.02, 0.08)
+# Deterministic consumption relative to the optimum (the median of a lognormal rate).
+MEDIAN_FACTOR = {"reinforce": 0.74, "a2c": 0.75, "ppo": 0.61, "pathwise": 1.0}
 
 
 @pytest.fixture(autouse=True)
@@ -121,6 +131,67 @@ def factor_table() -> pd.DataFrame:
     return pd.concat(tables, ignore_index=True)
 
 
+def _band(prefix: str, value: float, half_width: float) -> dict:
+    return {
+        f"{prefix}_iqm": value,
+        f"{prefix}_low": value - half_width,
+        f"{prefix}_high": value + half_width,
+    }
+
+
+def profiles_table(gammas=GAMMAS, rhos=RHOS, algos=ALGOS) -> pd.DataFrame:
+    """Risky-share and consumption profiles shaped like the export of a consumption sweep."""
+    rows = []
+    for gamma, rho in itertools.product(gammas, rhos):
+        problem = ConsumptionProblem(default_single_asset(), gamma=gamma, rho=rho)
+        optimal = optimal_consumption_rates(problem)
+        continuous = continuous_consumption_rate(problem, problem.decision_times)
+        pi = float(merton_fraction(problem.market, gamma)[0])
+        for algo, k in itertools.product(algos, range(problem.n_steps)):
+            key = {"task.gamma": gamma, "task.rho": rho, ALGO: algo, "step": k}
+            key["time"] = problem.decision_times[k]
+            rows.append({**key, "quantity": "pi_0", "optimal": pi, "continuous": pi, "n_runs": 10})
+            rows[-1].update(_band("learned", pi + 0.01, 0.02))
+            rows[-1].update(_band("stochastic_mean", pi + 0.01, 0.02))
+            rate = optimal[k]
+            rows.append({**key, "quantity": "consumption", "optimal": rate, "n_runs": 10})
+            rows[-1]["continuous"] = continuous[k]
+            rows[-1].update(_band("learned", MEDIAN_FACTOR[algo] * rate, 0.05 * rate))
+            mean = rate if algo == "pathwise" else 1.03 * rate
+            rows[-1].update(_band("stochastic_mean", mean, 0.05 * rate))
+    return pd.DataFrame(rows)
+
+
+def consumption_tables(algos=ALGOS) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """Actions, summary and corrected-loss tables of a consumption sweep."""
+    keys = [{"task.gamma": g, "task.rho": r} for g, r in itertools.product(GAMMAS, RHOS)]
+    actions = pd.concat(
+        [actions_table(gammas=GAMMAS, algos=algos).assign(**{"task.rho": rho}) for rho in RHOS],
+        ignore_index=True,
+    )
+    summary = pd.concat(
+        [loss_table("task.gamma", GAMMAS, algos).assign(**{"task.rho": rho}) for rho in RHOS],
+        ignore_index=True,
+    )
+    summary["loss_iqm_bps"] *= 1000  # as trained, the stochastic agents lose ~100 bps
+    summary["loss_ci_high"] *= 1000
+    stochastic = [a for a in algos if a != "pathwise"]
+    corrected = pd.DataFrame(
+        [
+            {
+                **key,
+                ALGO: algo,
+                "loss_iqm_bps": 8.0,
+                "loss_ci_low": 6.0,
+                "loss_ci_high": 10.0,
+                "consumption_std_iqm": 1.0 if algo == "ppo" else 0.78,
+            }
+            for key, algo in itertools.product(keys, stochastic)
+        ]
+    )
+    return actions, summary, corrected
+
+
 FIGURES = {  # name: (builder, number of axes)
     "gamma_sweep": (
         lambda: F.gamma_sweep(actions_table(), loss_table("task.gamma", (1.0, 2.0, 5.0))),
@@ -129,11 +200,23 @@ FIGURES = {  # name: (builder, number of axes)
     "parity": (lambda: F.parity([actions_table()]), 4),
     "policy_surfaces": (lambda: F.policy_surfaces(surfaces_table(), gamma=2.0), 5),  # + colorbar
     "learning_curves": (lambda: F.learning_curves(curves_table(), gamma=2.0, optimal=0.75), 2),
+    "learning_curves_legend": (
+        lambda: F.learning_curves(curves_table(), gamma=2.0, optimal=0.75, optimum_in_legend=True),
+        2,
+    ),
     "multi_asset_weights": (
         lambda: F.multi_asset_weights(weights_table([1.58, -0.92]), factor_table()),
         2,
     ),
     "dimension_scaling": (lambda: F.dimension_scaling(loss_table(N_ASSETS, (2, 5, 10))), 2),
+    "consumption_profiles": (lambda: F.consumption_profiles(profiles_table()), 6),
+    "exploration_bias": (
+        lambda: F.exploration_bias(
+            profiles_table(), gamma=2.0, rho=0.02, corrected=consumption_tables()[2]
+        ),
+        3,
+    ),
+    "consumption_summary": (lambda: F.consumption_summary(*consumption_tables()), 4),
 }
 
 
@@ -180,3 +263,7 @@ def test_style_helpers():
     assert ax.get_yscale() == "symlog" and ax.get_ylim() == (0.0, 1.0)
     S.loss_axis(ax, top=12.0)
     assert ax.get_ylim() == (0.0, 100.0)
+
+    fig = plt.figure(figsize=(4, 2))
+    fig.add_axes((0.1, 0.1, 0.8, 0.7))
+    assert S.legend_y(fig, gap=0.4) == pytest.approx(0.8 + 0.4 / 2)  # 0.4 in above the axes

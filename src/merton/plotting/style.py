@@ -134,10 +134,29 @@ def loss_axis(ax, which: str = "y", top: float | None = None) -> None:
         (ax.set_ylim if which == "y" else ax.set_xlim)(0, limit)
 
 
-def errorbar(ax, x, y, low, high, algo: str, *, label: bool = True, size: float = 4.5, **kw):
-    """IQM with a 95% CI whisker, in the algorithm's color and marker, ringed by the surface."""
+def errorbar(
+    ax,
+    x,
+    y,
+    low,
+    high,
+    algo: str,
+    *,
+    label: bool = True,
+    size: float = 4.5,
+    hollow: bool = False,
+    **kw,
+):
+    """IQM with a 95% CI whisker, in the algorithm's color and marker, ringed by the surface.
+
+    A hollow marker (surface fill, colored edge) marks a variant of the same algorithm.
+    """
     y, low, high = (np.asarray(v, dtype=float) for v in (y, low, high))
     yerr = np.vstack([np.nan_to_num(y - low), np.nan_to_num(high - y)])
+    if hollow:
+        face = {"mfc": SURFACE, "mec": COLORS[algo], "mew": 1.0}
+    else:
+        face = {"mec": SURFACE, "mew": 0.7}
     return ax.errorbar(
         x,
         y,
@@ -145,13 +164,11 @@ def errorbar(ax, x, y, low, high, algo: str, *, label: bool = True, size: float 
         fmt=MARKERS[algo],
         color=COLORS[algo],
         ms=size,
-        mec=SURFACE,
-        mew=0.7,
         elinewidth=0.9,
         capsize=0,
         label=LABELS[algo] if label else None,
         zorder=3,
-        **kw,
+        **{**face, **kw},
     )
 
 
@@ -173,12 +190,25 @@ def figure_legend(fig, handles, labels, ncol: int | None = None, y: float = 1.02
     )
 
 
+def legend_y(fig, gap: float = 0.3) -> float:
+    """Height (figure fraction) a fixed ``gap`` in inches above the top of the axes.
+
+    Keeps a figure legend just clear of the panel titles whatever the figure's height.
+    """
+    top = max(ax.get_position().y1 for ax in fig.axes)
+    return top + gap / fig.get_figheight()
+
+
 def save(fig, name: str, pdf_dir: Path, png_dir: Path | None = None) -> list[Path]:
-    """Save a vector PDF (for the paper) and optionally a PNG (for the README)."""
+    """Save a vector PDF (for the paper) and optionally a PNG (for the README).
+
+    The PDF carries no creation date, so regenerating an unchanged figure gives a
+    byte-identical file (and no spurious diff in version control).
+    """
     pdf_dir = Path(pdf_dir)
     pdf_dir.mkdir(parents=True, exist_ok=True)
     paths = [pdf_dir / f"{name}.pdf"]
-    fig.savefig(paths[0])
+    fig.savefig(paths[0], metadata={"CreationDate": None})
     if png_dir is not None:
         png_dir = Path(png_dir)
         png_dir.mkdir(parents=True, exist_ok=True)

@@ -124,7 +124,8 @@ class MertonEnv(VectorEnv):
         self.batch_size = batch_size
         self.n_steps = problem.n_steps
         self.horizon = problem.horizon
-        self.act_dim = problem.market.n_assets
+        self.n_assets = problem.market.n_assets
+        self.act_dim = self.n_assets
         self.max_leverage = max_leverage
         self.init_log_wealth_spread = init_log_wealth_spread
         self.dtype = dtype
@@ -185,7 +186,7 @@ class MertonEnv(VectorEnv):
             raise ValueError("antithetic sampling needs an even batch size")
         n_draws = self.batch_size // 2 if antithetic else self.batch_size
         z = torch.randn(
-            (self.n_steps, n_draws, self.act_dim),
+            (self.n_steps, n_draws, self.n_assets),
             generator=self.generator,
             dtype=self.dtype,
             device=self.device,
@@ -200,7 +201,7 @@ class MertonEnv(VectorEnv):
 
     def _draw_shocks(self) -> torch.Tensor:
         return torch.randn(
-            (self.batch_size, self.act_dim),
+            (self.batch_size, self.n_assets),
             generator=self.generator,
             dtype=self.dtype,
             device=self.device,

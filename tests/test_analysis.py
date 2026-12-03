@@ -4,19 +4,22 @@ import shutil
 import numpy as np
 import pandas as pd
 import pytest
+import torch
 
+from merton.agents.policy import GaussianPolicy
 from merton.analysis import (
     collect_curves,
     export_sweep,
     load_policy,
     load_run_config,
+    mean_corrected_policy,
     summarize_actions,
     sweep_group_keys,
 )
 from merton.sweeps import expand_sweep, run_id
 from merton.tasks import build_task
 from merton.training import evaluate, run_experiment
-from merton.utils.config import build_config
+from merton.utils.config import TaskConfig, build_config
 
 TINY = {
     "name": "tiny",
@@ -120,3 +123,52 @@ def test_summarize_actions():
     # a single run has no interval
     assert b["learned_iqm"] == pytest.approx(0.7) and np.isnan(b["learned_ci_low"])
     assert b["abs_error_iqm"] == pytest.approx(0.2)
+
+
+def test_profiles_on_a_consumption_task(tmp_path):
+    raw = {
+        "name": "tiny_consumption",
+        "task": {"kind": "consumption", "horizon": 2.0, "n_steps": 4},
+        "agent": {"batch_size": 128, "n_minibatches": 2, "n_epochs": 2},
+        "train": {"iterations": 2, "eval_every": 2, "eval_paths": 512, "final_eval_paths": 1024},
+        "sweep": {"seeds": [0, 1], "grid": {"agent.algo": ["reinforce", "pathwise"]}},
+    }
+    sweep_dir = tmp_path / "runs"
+    for overrides in expand_sweep(raw):
+        run_experiment(build_config(raw, overrides), sweep_dir / run_id(overrides))
+    paths = export_sweep(raw, sweep_dir, tmp_path / "summary", profiles=True, corrected=True)
+    actions = pd.read_csv(paths["actions"])  # the risky weight only: its optimum is constant
+    assert actions["asset"].tolist() == [0, 0]
+    np.testing.assert_allclose(actions["optimal"], 0.75)  # pi* at gamma = 2
+
+    corrected = pd.read_csv(paths["corrected"])  # agents trained with sampled actions only
+    assert corrected["agent.algo"].tolist() == ["reinforce"]
+    assert corrected["n_runs"].iloc[0] == 2
+    assert np.isfinite(corrected[["loss_iqm_bps", "consumption_std_iqm"]].to_numpy()).all()
+
+    profiles = pd.read_csv(paths["profiles"])
+    assert set(profiles["quantity"]) == {"pi_0", "consumption"}
+    assert len(profiles) == 2 * 2 * 4  # algorithms x quantities x decision dates
+    assert (profiles["n_runs"] == 2).all()
+
+    rates = profiles[profiles["quantity"] == "consumption"]
+    for _, algo in rates.groupby("agent.algo"):
+        assert (np.diff(algo.sort_values("step")["optimal"]) > 0).all()  # consumption rises
+    np.testing.assert_allclose(rates["continuous"], rates["optimal"], rtol=0.05)
+    sampled = rates[rates["agent.algo"] == "reinforce"]
+    assert (sampled["stochastic_mean_iqm"] > sampled["learned_iqm"]).all()  # lognormal mean
+    pathwise = rates[rates["agent.algo"] == "pathwise"]
+    np.testing.assert_allclose(pathwise["stochastic_mean_iqm"], pathwise["learned_iqm"])
+
+
+def test_mean_corrected_policy_consumes_the_stochastic_mean():
+    task = build_task(TaskConfig(kind="consumption", horizon=2.0, n_steps=4))
+    policy = GaussianPolicy(2, 2, init_std=0.8)
+    obs = torch.tensor([[1.0, 0.0], [0.5, 0.3], [0.25, -0.4]])
+    with torch.no_grad():
+        mean, corrected = policy.act(obs), mean_corrected_policy(task, policy)(obs)
+    torch.testing.assert_close(corrected[:, 0], mean[:, 0])  # the risky weight is unchanged
+    z = torch.randn(1, 400_000, generator=torch.Generator().manual_seed(0))
+    sampled = task.problem.consumption_rate(mean[:, 1:] + 0.8 * z).mean(dim=1)
+    rate = task.problem.consumption_rate(corrected[:, 1])
+    torch.testing.assert_close(rate, sampled, rtol=0.01, atol=0.0)

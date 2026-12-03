@@ -4,7 +4,7 @@
 
 Classical portfolio theory gives exact answers to a family of investment problems: how much to hold in risky assets, how much to consume, and how these decisions change with risk aversion, horizon and market conditions. This project trains policy-gradient agents (REINFORCE, A2C and PPO, implemented from scratch in PyTorch) that **never see the market model**, and measures how closely they recover those known optimal strategies.
 
-> 🚧 Work in progress: the consumption and predictable-returns benchmarks and the accompanying paper are still to come.
+> 🚧 Work in progress: the predictable-returns benchmark and the accompanying paper are still to come.
 
 ## Benchmarks
 
@@ -36,16 +36,18 @@ uv run python scripts/sweep.py configs/dev.yaml
 
 make tune      # hyperparameter search on the development task
 make dev       # frozen hyperparameters, 10 seeds per algorithm
-make e1 e2     # experiments E1 and E2 (raw runs in results/runs/, tables in results/summary/)
+make e1 e2 e3  # experiments E1 to E3 (raw runs in results/runs/, tables in results/summary/)
 make figures   # regenerate every figure from the committed tables, no training needed
-make reproduce # dev task + E1 + E2 from scratch, then the figures (about 2.5 h on 10 CPU cores)
+make reproduce # dev task + E1 to E3 from scratch, then the figures (about 5 h on 10 CPU cores)
 ```
 
 Hyperparameters are tuned once on the development task (single asset, γ = 2) using seeds that are never reported, then frozen in [`configs/agents/`](configs/agents) for every experiment.
 
-## Results (v0.1.0)
+## Results (v0.2.0)
 
-Merton's problem with one and several risky assets: CRRA utility of terminal wealth, a one-year horizon and monthly rebalancing. Each configuration is trained with 10 seeds, and results are interquartile means (IQM) with 95% stratified-bootstrap confidence intervals. The welfare loss is the certainty-equivalent return the investor gives up by following the learned policy instead of the optimal one.
+Each configuration is trained with 10 seeds, and results are interquartile means (IQM) with 95% stratified-bootstrap confidence intervals. The welfare loss is the certainty-equivalent return the investor gives up by following the learned policy instead of the optimal one.
+
+**Terminal wealth (E1, E2).** Merton's problem with one and several risky assets: CRRA utility of terminal wealth, a one-year horizon and monthly rebalancing.
 
 ![Learned vs. optimal risky share across risk aversion](assets/e1_gamma_sweep.png)
 
@@ -54,6 +56,14 @@ Merton's problem with one and several risky assets: CRRA utility of terminal wea
 - With the tuned λ = 1, A2C's advantage estimate is REINFORCE's return minus a learned baseline, so their results nearly coincide.
 
 ![Learned portfolio weights vs. the Merton portfolio](assets/e2_weights.png)
+
+**Consumption (E3).** Merton (1971) over ten years with quarterly decisions: the investor also consumes, with CRRA utility of consumption discounted at rate ρ, plus a bequest. The optimal consumption rate rises from about 10% to 80% of wealth per year.
+
+![Learned vs. optimal consumption over the horizon](assets/e3_consumption_profiles.png)
+
+- **γ ≤ 2.** The agents learn the Merton risky share (within 1.5%) and the rising shape of the consumption path, but they consume too little. Policy gradient trains the stochastic policy it explores with, and the mean action, which is what gets evaluated, consumes about 70% of the optimum (60% for PPO), for a loss of 60–220 bps per year. Shifting the log-consumption action up by half its exploration variance, so that the mean action consumes what the stochastic policy consumes on average, cuts these losses about tenfold, to 2–30 bps.
+- **γ = 5.** Here the expected utility of a randomized consumption stream is dominated by its rare low draws, so exploration is far more costly, and the agents fail. They consume 35–45% of the optimum, lose 640–780 bps per year, and their losses grow during training. REINFORCE and A2C also end with less than half of the optimal risky share.
+- The model-based pathwise reference stays below 0.5 bps per year in every configuration.
 
 ## License
 

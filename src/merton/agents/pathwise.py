@@ -22,6 +22,8 @@ from merton.markets.base import rollout
 
 
 class Pathwise(Agent):
+    stochastic = False  # the policy's mean is trained directly; no actions are sampled
+
     def __init__(self, cfg, env, seed: int) -> None:
         super().__init__(cfg, env, seed)
         # The policy is deterministic here: only the mean network is trained.

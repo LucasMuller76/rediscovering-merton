@@ -4,7 +4,7 @@ title: "Rediscovering Merton: Can Model-Free Reinforcement Learning Recover Opti
 authors:
   - family-names: "Müller de Azevedo"
     given-names: "Lucas"
-version: "0.1.0"
+version: "0.2.0"
 repository-code: "https://github.com/LucasMuller76/rediscovering-merton"
 license: MIT
 keywords:

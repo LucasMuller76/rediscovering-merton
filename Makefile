@@ -1,4 +1,4 @@
-.PHONY: install test lint format check tune dev e1 e2 aggregate figures reproduce
+.PHONY: install test lint format check tune dev e1 e2 e3 aggregate figures reproduce
 
 EXP := configs/experiments
 
@@ -34,11 +34,15 @@ e2:  ## E2: correlated pair that must be shorted, one-factor markets with 2, 5 a
 	uv run python scripts/sweep.py $(EXP)/e2_short_sale.yaml
 	uv run python scripts/sweep.py $(EXP)/e2_factor.yaml
 
+e3:  ## E3: consumption and investment (Merton 1971) over gamma and the discount rate rho
+	uv run python scripts/sweep.py $(EXP)/e3_consumption.yaml --profiles --corrected
+
 aggregate:  ## Rebuild results/summary from the raw runs in results/runs (no training)
 	uv run python scripts/aggregate.py configs/dev.yaml $(EXP)/e1_gamma.yaml --surfaces
 	uv run python scripts/aggregate.py $(EXP)/e1_market.yaml $(EXP)/e2_short_sale.yaml $(EXP)/e2_factor.yaml
+	uv run python scripts/aggregate.py $(EXP)/e3_consumption.yaml --profiles --corrected
 
 figures:  ## Regenerate every figure from results/summary (no training)
 	uv run python scripts/make_figures.py
 
-reproduce: dev e1 e2 figures  ## Every reported experiment from scratch, then the figures
+reproduce: dev e1 e2 e3 figures  ## Every reported experiment from scratch, then the figures

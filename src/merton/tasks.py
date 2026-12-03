@@ -14,6 +14,7 @@ from merton.markets.merton import MertonEnv, MertonProblem
 from merton.utils.config import TaskConfig
 
 MARKETS: dict[str, Callable] = {
+    "single_asset": presets.single_asset,
     "default_single_asset": presets.default_single_asset,
     "short_sale_pair": presets.short_sale_pair,
     "factor_market": presets.factor_market,

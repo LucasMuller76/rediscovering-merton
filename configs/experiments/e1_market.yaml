@@ -1,0 +1,12 @@
+# E1b: single-asset Merton problem across market parameters (gamma = 2).
+# The 3 x 3 grid of (mu, sigma) spans optimal weights from 0.22 to 1.78.
+base: ../dev.yaml
+name: e1_market
+task:
+  market: single_asset
+sweep:
+  seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+  grid:
+    task.market_kwargs.mu: [0.06, 0.08, 0.10]
+    task.market_kwargs.sigma: [0.15, 0.20, 0.30]
+    agent.algo: [reinforce, a2c, ppo, pathwise]

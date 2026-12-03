@@ -4,7 +4,7 @@
 
 Classical portfolio theory gives exact answers to a family of investment problems: how much to hold in risky assets, how much to consume, and how these decisions change with risk aversion, horizon and market conditions. This project trains policy-gradient agents (REINFORCE, A2C and PPO, implemented from scratch in PyTorch) that **never see the market model**, and measures how closely they recover those known optimal strategies.
 
-> 🚧 Work in progress. Results and the accompanying paper will be added as the milestones below are completed.
+> 🚧 Work in progress: the consumption and predictable-returns benchmarks and the accompanying paper are still to come.
 
 ## Benchmarks
 
@@ -36,9 +36,24 @@ uv run python scripts/sweep.py configs/dev.yaml
 
 make tune      # hyperparameter search on the development task
 make dev       # frozen hyperparameters, 10 seeds per algorithm
+make e1 e2     # experiments E1 and E2 (raw runs in results/runs/, tables in results/summary/)
+make figures   # regenerate every figure from the committed tables, no training needed
+make reproduce # dev task + E1 + E2 from scratch, then the figures (about 2.5 h on 10 CPU cores)
 ```
 
 Hyperparameters are tuned once on the development task (single asset, γ = 2) using seeds that are never reported, then frozen in [`configs/agents/`](configs/agents) for every experiment.
+
+## Results (v0.1.0)
+
+Merton's problem with one and several risky assets: CRRA utility of terminal wealth, a one-year horizon and monthly rebalancing. Each configuration is trained with 10 seeds, and results are interquartile means (IQM) with 95% stratified-bootstrap confidence intervals. The welfare loss is the certainty-equivalent return the investor gives up by following the learned policy instead of the optimal one.
+
+![Learned vs. optimal risky share across risk aversion](assets/e1_gamma_sweep.png)
+
+- **One risky asset (E1).** Across risk aversion γ from 1 to 8 and a grid of expected returns and volatilities, all three model-free algorithms recover Merton's fraction to within 2%. Every welfare loss is below 1 basis point per year.
+- **Correlated assets (E2).** The agents learn to short an asset with a positive risk premium when hedging calls for it. With the same budget of 2 million simulated episodes, the loss of the model-free agents grows from about 0.5 bps per year with 2 assets to about 10 bps with 10 assets, and their learning curves have not yet flattened. The model-based pathwise reference stays below 0.2 bps.
+- With the tuned λ = 1, A2C's advantage estimate is REINFORCE's return minus a learned baseline, so their results nearly coincide.
+
+![Learned portfolio weights vs. the Merton portfolio](assets/e2_weights.png)
 
 ## License
 

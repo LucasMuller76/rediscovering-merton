@@ -1,4 +1,6 @@
-.PHONY: install test lint format check tune dev
+.PHONY: install test lint format check tune dev e1 e2 aggregate figures reproduce
+
+EXP := configs/experiments
 
 install:  ## Create the virtual environment and install all dependencies
 	uv sync
@@ -23,3 +25,20 @@ tune:  ## Hyperparameter search on the development task (results/summary/tune_*.
 
 dev:  ## Frozen hyperparameters on the development task, 10 seeds per algorithm
 	uv run python scripts/sweep.py configs/dev.yaml
+
+e1:  ## E1: single asset, gamma sweep and (mu, sigma) grid
+	uv run python scripts/sweep.py $(EXP)/e1_gamma.yaml --surfaces
+	uv run python scripts/sweep.py $(EXP)/e1_market.yaml
+
+e2:  ## E2: correlated pair that must be shorted, one-factor markets with 2, 5 and 10 assets
+	uv run python scripts/sweep.py $(EXP)/e2_short_sale.yaml
+	uv run python scripts/sweep.py $(EXP)/e2_factor.yaml
+
+aggregate:  ## Rebuild results/summary from the raw runs in results/runs (no training)
+	uv run python scripts/aggregate.py configs/dev.yaml $(EXP)/e1_gamma.yaml --surfaces
+	uv run python scripts/aggregate.py $(EXP)/e1_market.yaml $(EXP)/e2_short_sale.yaml $(EXP)/e2_factor.yaml
+
+figures:  ## Regenerate every figure from results/summary (no training)
+	uv run python scripts/make_figures.py
+
+reproduce: dev e1 e2 figures  ## Every reported experiment from scratch, then the figures

@@ -2,6 +2,7 @@
 
 Examples:
     uv run python scripts/aggregate.py configs/experiments/e1_gamma.yaml --surfaces
+    uv run python scripts/aggregate.py configs/experiments/e3_*.yaml --profiles --corrected
     uv run python scripts/aggregate.py configs/experiments/*.yaml
 """
 
@@ -22,6 +23,14 @@ def main() -> None:
     parser.add_argument("--runs", type=Path, default=ROOT / "results" / "runs")
     parser.add_argument("--out", type=Path, default=ROOT / "results" / "summary")
     parser.add_argument("--surfaces", action="store_true", help="also export policy surfaces")
+    parser.add_argument(
+        "--profiles", action="store_true", help="also export the policy at each decision date"
+    )
+    parser.add_argument(
+        "--corrected",
+        action="store_true",
+        help="also evaluate the mean-corrected policies (consumption tasks)",
+    )
     args = parser.parse_args()
 
     for config in args.configs:
@@ -30,7 +39,14 @@ def main() -> None:
         if not sweep_dir.exists():
             print(f"skip {config}: no runs in {sweep_dir}")
             continue
-        paths = export_sweep(raw, sweep_dir, args.out, surfaces=args.surfaces)
+        paths = export_sweep(
+            raw,
+            sweep_dir,
+            args.out,
+            surfaces=args.surfaces,
+            profiles=args.profiles,
+            corrected=args.corrected,
+        )
         print(f"{raw.get('name')}: " + ", ".join(p.name for p in paths.values()))
 
 

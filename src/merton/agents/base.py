@@ -20,6 +20,8 @@ if TYPE_CHECKING:
 class Agent(ABC):
     """A learner that improves its policy one batch of episodes at a time."""
 
+    stochastic = True  # trains by sampling actions from the Gaussian policy
+
     def __init__(self, cfg: AgentConfig, env: VectorEnv, seed: int) -> None:
         self.cfg = cfg
         self.env = env

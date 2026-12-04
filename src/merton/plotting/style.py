@@ -145,14 +145,20 @@ def errorbar(
     label: bool = True,
     size: float = 4.5,
     hollow: bool = False,
+    horizontal: bool = False,
     **kw,
 ):
     """IQM with a 95% CI whisker, in the algorithm's color and marker, ringed by the surface.
 
     A hollow marker (surface fill, colored edge) marks a variant of the same algorithm.
+    The CI (``low``, ``high``) bounds y, or x when ``horizontal``.
     """
-    y, low, high = (np.asarray(v, dtype=float) for v in (y, low, high))
-    yerr = np.vstack([np.nan_to_num(y - low), np.nan_to_num(high - y)])
+    if horizontal:
+        x, low, high = (np.asarray(v, dtype=float) for v in (x, low, high))
+        whisker = {"xerr": np.vstack([np.nan_to_num(x - low), np.nan_to_num(high - x)])}
+    else:
+        y, low, high = (np.asarray(v, dtype=float) for v in (y, low, high))
+        whisker = {"yerr": np.vstack([np.nan_to_num(y - low), np.nan_to_num(high - y)])}
     if hollow:
         face = {"mfc": SURFACE, "mec": COLORS[algo], "mew": 1.0}
     else:
@@ -160,15 +166,14 @@ def errorbar(
     return ax.errorbar(
         x,
         y,
-        yerr=yerr,
+        **whisker,
         fmt=MARKERS[algo],
         color=COLORS[algo],
         ms=size,
         elinewidth=0.9,
         capsize=0,
         label=LABELS[algo] if label else None,
-        zorder=3,
-        **{**face, **kw},
+        **{"zorder": 3, **face, **kw},
     )
 
 

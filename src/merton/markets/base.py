@@ -33,8 +33,13 @@ class VectorEnv(ABC):
     horizon: float  # in years; used to annualize welfare losses
 
     @abstractmethod
-    def reset(self) -> torch.Tensor:
-        """Start a new batch of episodes and return the initial observations."""
+    def reset(self, noise: torch.Tensor | None = None) -> torch.Tensor:
+        """Start a new batch of episodes and return the initial observations.
+
+        ``noise`` is the whole episode's shocks (:meth:`sample_noise`); environments
+        with a random initial state read it from there, so that rollouts sharing a
+        noise tensor also share their starting points. Others ignore it.
+        """
 
     @abstractmethod
     def step(self, action: torch.Tensor, noise: torch.Tensor | None = None) -> StepResult:
@@ -69,7 +74,7 @@ def antithetic_pairs(z: torch.Tensor) -> torch.Tensor:
 
 def rollout(env: VectorEnv, policy_fn: PolicyFn, noise: torch.Tensor | None = None) -> torch.Tensor:
     """Run one batch of episodes and return each episode's total utility, shape (batch,)."""
-    obs = env.reset()
+    obs = env.reset(noise)
     total = torch.zeros(env.batch_size, dtype=obs.dtype, device=obs.device)
     done = False
     for t in range(env.n_steps):

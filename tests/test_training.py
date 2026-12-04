@@ -52,6 +52,26 @@ def test_agents_train_on_the_consumption_task(algo):
         assert np.isfinite(first[key]) and first[key] == second[key]
 
 
+@pytest.mark.parametrize("algo", ["reinforce", "a2c", "ppo", "pathwise"])
+def test_agents_train_on_the_predictable_returns_task(algo):
+    cfg = small_config(
+        algo, kind="kim_omberg", market="predictable_returns", horizon=2.0, n_steps=4
+    )
+    first, second = train(cfg).final, train(cfg).final
+    assert first["optimal_action"] is None  # the optimal weight depends on the state
+    for key in ("welfare_loss_bps", "action_0", "policy_rmse", "wealth_sensitivity"):
+        assert np.isfinite(first[key]) and first[key] == second[key]
+
+
+def test_optimal_policy_scores_perfectly_on_the_predictable_returns_task():
+    cfg = TaskConfig(kind="kim_omberg", market="predictable_returns", horizon=5.0, n_steps=20)
+    task = build_task(cfg)
+    metrics = evaluate(task, task.optimal_fn, n_paths=2048, seed=0)
+    assert metrics["welfare_loss_bps"] == pytest.approx(0.0, abs=1e-9)
+    assert metrics["policy_rmse"] == pytest.approx(0.0, abs=1e-6)
+    assert metrics["wealth_sensitivity"] == pytest.approx(0.0, abs=1e-6)
+
+
 def test_run_experiment_writes_a_complete_record(tmp_path):
     final = run_experiment(
         small_config(market="factor_market", market_kwargs={"n_assets": 3}), tmp_path

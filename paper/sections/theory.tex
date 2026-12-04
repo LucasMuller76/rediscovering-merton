@@ -1,0 +1,56 @@
+\section{What policy gradient optimizes}
+\label{sec:theory}
+
+Policy gradient improves the stochastic policy that generates its data. Let $J(\mu, \vect{s})$ be the expected total reward when the agent plays $a_k = \mu(s_k) + \vect{s} \odot \xi_k$, with $\xi_k \sim \mathcal{N}(0, I)$ independent across dates and of the market. The score-function gradient of REINFORCE, A2C and PPO is an estimate of $\nabla_\theta J(\mu_\theta, \vect{s})$, so for a fixed or slowly changing $\vect{s}$ the mean network climbs towards a \emph{best response to the noise},
+\[
+\mu^{\BR}_{\vect{s}} \in \arg\max_{\mu}\, J(\mu, \vect{s}),
+\]
+which is the deterministic optimum $\mu^{*}$ only when $\vect{s} = 0$. PPO keeps $\vect{s}$ fixed. REINFORCE and A2C learn it, but slowly: in the consumption problem, starting from 1, their standard deviations end training at about 0.8 (0.9 for the risky weight at $\gamma = 5$). The policy that is evaluated, and would be deployed, is the mean $\mu_\theta$ played without noise. Writing $\mathcal{L}(\mu)$ for the welfare loss of a deterministic policy, we split the loss of each learned policy as
+\begin{equation}
+\label{eq:decomposition}
+\mathcal{L}(\mu_\theta) = \underbrace{\mathcal{L}(\mu^{\BR}_{\vect{s}})}_{\text{exploration}} + \underbrace{\bigl[\mathcal{L}(\mu_\theta) - \mathcal{L}(\mu^{\BR}_{\vect{s}})\bigr]}_{\text{residual}},
+\end{equation}
+with $\vect{s}$ the agent's final standard deviation. The exploration part is the loss that would remain if the optimizer found the exact maximizer of its own objective; the residual collects estimation and optimization error, and may be negative. Whether the exploration part vanishes depends on the problem. In the propositions below the noise is applied to the actions before clipping, and we ignore the clipping of risky weights, which binds with negligible probability in our tasks. Proofs are in \cref{app:proofs}.
+
+\begin{proposition}[Terminal wealth]
+\label{prop:terminal}
+In P1 and P2, for every noise level $\vect{s}$ for which expected utility is finite, the best response holds the Merton portfolio: $\mu^{\BR}_{\vect{s}}(t_k, W) = \pistar$ at every date and wealth level.
+\end{proposition}
+
+By homogeneity, the choice at date $k$ only affects $\E[R_k^{1-\gamma}]$, with $R_k$ the period's gross return, and by \eqref{eq:wealth} $\E[R_k^{1-\gamma} \mid \pi]$ is the exponential of a quadratic form in $\pi$ centred at $\pistar$. Averaging it over Gaussian noise around a mean $p$ gives the exponential of another quadratic form centred at $\pistar$, times a constant: the noise lowers the value of the stochastic policy but does not move its optimum.
+
+\begin{proposition}[Predictable returns]
+\label{prop:kim-omberg}
+In P4, for every noise level $s$ for which expected utility is finite, the best response at every date $k$ and Sharpe ratio $x$ is the exact discrete-time optimum $\pistar_k(x)$, hedging demand included.
+\end{proposition}
+
+Here the expected continuation value is the exponential of a quadratic function of $(x, \pi)$ whose coefficient on $\pi^2$ does not depend on $x$, so averaging over the noise multiplies $f_k(x) = \exp(A_k + B_k x + C_k x^2/2)$ by a constant and leaves the maximizer unchanged. In the three terminal-wealth problems the exploration part of \eqref{eq:decomposition} is therefore zero, and every loss we measure there is residual.
+
+\begin{proposition}[Consumption]
+\label{prop:consumption}
+In P3 with one risky asset, let the noise be $(s_\pi, s_u)$ on the risky weight and the consumption action. The best response depends on the date only. Its risky weight is $\pistar$ at every date, but its consumption differs from \eqref{eq:consumption}. Its value is $V^{\vect{s}}_k(W) = A_k W^{1-\gamma}/(1-\gamma)$ for $\gamma \neq 1$, with $A_N = \varepsilon e^{-\rho T}$ and
+\begin{equation}
+\label{eq:noisy-value}
+A_k = \min_{m}\ \Bigl\{ e^{-\rho t_k}\dt\, \E\bigl[c_k^{1-\gamma}\bigr] + A_{k+1}\, \E\bigl[(1 - c_k\dt)^{1-\gamma}\bigr]\, \E\bigl[R_k^{1-\gamma}\bigr] \Bigr\}
+\qquad (\max \text{ if } \gamma < 1),
+\end{equation}
+where $c_k = e^{u_k}/T$, $u_k \sim \mathcal{N}(m, s_u^2)$ is clipped as in the environment, and $R_k$ is the portfolio return with $\pi_k \sim \mathcal{N}(\pistar, s_\pi^2)$; the minimizer is the best-response mean action at date $k$.
+\end{proposition}
+
+\Cref{eq:noisy-value} is one scalar minimization per date; we evaluate the consumption expectations by quadrature over the clipped normal and the portfolio moment in closed form (\cref{app:proofs}), and check both against simulation. With log utility the value is additive in $\log W$ and the recursion is analogous. Two effects move the best response away from the optimum.
+
+\begin{enumerate}[(a)]
+\item \emph{A Jensen effect.} The deterministic policy consumes $e^{m}/T$, the \emph{median} of the randomized consumption, while utility is taken of the random draws. Holding the continuation value fixed and to first order in $c\dt$, the first-order condition of \eqref{eq:noisy-value} gives
+\begin{equation}
+\label{eq:jensen}
+m - m_0 \approx \frac{\gamma - 2}{2}\, s_u^2 ,
+\end{equation}
+where $m_0$ solves the noiseless condition (\cref{app:proofs}). With log utility the best response keeps the \emph{mean} consumption $e^{m + s_u^2/2}/T$ of the randomized policy at the optimum, so its median is too low by the factor $e^{-s_u^2/2}$. At $\gamma = 2$ the effect vanishes, and at higher risk aversion, where low consumption draws are very costly, it raises the median.
+\item \emph{A precautionary effect.} Without noise at date $k$, the first-order condition of \eqref{eq:noisy-value} is $\bigl(c/(1 - c\dt)\bigr)^{-\gamma} = e^{\rho t_k} A_{k+1}\E[R_k^{1-\gamma}]$, where $A_{k+1}\E[R_k^{1-\gamma}]$ sets the marginal value of saved wealth. For $\gamma > 1$, noise at later dates, in the portfolio as well as in consumption, lowers expected utility and so raises $A_{k+1}$, and portfolio noise at date $k$ raises $\E[R_k^{1-\gamma}]$: both call for less consumption today. The effect is absent with log utility, whose value is additive, and strongest early in the horizon, when most of the noise is still to come.
+\end{enumerate}
+
+At the noise levels with which REINFORCE and A2C end training, the best response consumes 72\%, 68\% and 46\% of the optimal rate at the start of the horizon for $\gamma = 1$, 2 and 5. For $\gamma = 1$ this is the Jensen effect alone ($e^{-0.785^2/2} = 0.73$); for $\gamma = 2$ it is the precautionary effect alone; and for $\gamma = 5$ the precautionary effect outweighs a Jensen effect in the other direction. With PPO's fixed $s = 1$, the figures fall to 58\%, 53\% and 34\%. In the last quarters little noise is left to come and the Jensen effect dominates: at $\gamma = 5$ the best response consumes several times the optimal rate at the last date.
+
+\begin{remark}
+A simple fix would evaluate $u + s_u^2/2$, so that the deterministic policy consumes the average consumption of the stochastic one. By \eqref{eq:jensen} this removes the Jensen effect only for log utility; for $\gamma > 1$ it raises consumption by a fixed factor $e^{s_u^2/2}$ that bears no relation to the precautionary effect. In E3 it lowers the losses at $\gamma \le 2$ to 2--29\,bps per year, but at $\gamma = 5$ it leaves 330--340\,bps (\cref{fig:e3-summary}).
+\end{remark}

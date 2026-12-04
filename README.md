@@ -39,6 +39,7 @@ make dev          # frozen hyperparameters, 10 seeds per algorithm
 make e1 e2 e3 e4  # experiments E1 to E4 (raw runs in results/runs/, tables in results/summary/)
 make ablations    # ablations of the exploration noise, the GAE λ and the training budget
 make figures      # regenerate every figure from the committed tables, no training needed
+make paper        # compile the paper to paper/main.pdf (needs tectonic)
 make reproduce    # all of the above from scratch, then the figures (about 14 h on 10 CPU cores)
 ```
 
@@ -66,7 +67,7 @@ Each configuration is trained with 10 seeds, and results are interquartile means
 - **γ = 5.** Here the expected utility of a randomized consumption stream is dominated by its rare low draws, so exploration is far more costly, and the agents fail. They consume 35–45% of the optimum, lose 640–780 bps per year, and their losses grow during training. The noise accounts for 440–690 bps of the loss. REINFORCE and A2C also end with less than half of the optimal risky share.
 - The model-based pathwise reference stays below 0.5 bps per year in every configuration.
 
-**Predictable returns (E4).** Kim and Omberg (1996): the stock's Sharpe ratio mean-reverts, and its shocks are correlated with stock returns. The market is calibrated as in Wachter (2002), with a correlation of −0.93, also run at −0.5 and 0. Risk aversion γ = 2, quarterly decisions, horizons of 1 to 20 years. Besides the myopic demand, which times the market, the optimal investor holds an intertemporal hedging demand that grows with the horizon and the correlation. At correlation −0.93, a 20-year investor at the average Sharpe ratio holds 198% of wealth in the stock, 81 points more than a myopic investor.
+**Predictable returns (E4).** Kim and Omberg (1996): the stock's Sharpe ratio mean-reverts, and its shocks are correlated with stock returns. The market is calibrated to the monthly estimates reported in the working-paper version of Wachter (2002), with a correlation of −0.93, also run at −0.5 and 0. Risk aversion γ = 2, quarterly decisions, horizons of 1 to 20 years. Besides the myopic demand, which times the market, the optimal investor holds an intertemporal hedging demand that grows with the horizon and the correlation. At correlation −0.93, a 20-year investor at the average Sharpe ratio holds 198% of wealth in the stock, 81 points more than a myopic investor.
 
 ![Learned vs. optimal hedging demand across horizons](assets/e4_hedging_horizon.png)
 

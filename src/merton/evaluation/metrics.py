@@ -94,23 +94,29 @@ def policy_rmse(policy_fn: PolicyFn, optimal_fn: PolicyFn, obs: torch.Tensor) ->
 
 
 def tau_wealth_grid(
-    taus, log_wealths, dtype: torch.dtype = torch.float32
+    taus, log_wealths, dtype: torch.dtype = torch.float32, *, extra=()
 ) -> tuple[torch.Tensor, tuple[int, int]]:
-    """Observations (tau, log W) on a Cartesian grid, plus the grid shape."""
+    """Observations (tau, log W, *extra) on a Cartesian grid, plus the grid shape.
+
+    ``extra`` fixes the remaining observation coordinates (e.g. the Sharpe ratio).
+    """
     taus = torch.as_tensor(np.asarray(taus), dtype=dtype)
     log_wealths = torch.as_tensor(np.asarray(log_wealths), dtype=dtype)
     tt, ww = torch.meshgrid(taus, log_wealths, indexing="ij")
-    obs = torch.stack([tt.reshape(-1), ww.reshape(-1)], dim=-1)
+    columns = [tt.reshape(-1), ww.reshape(-1)]
+    columns += [torch.full_like(columns[0], float(value)) for value in extra]
+    obs = torch.stack(columns, dim=-1)
     return obs, (len(taus), len(log_wealths))
 
 
 @torch.no_grad()
-def wealth_sensitivity(policy_fn: PolicyFn, taus, log_wealths) -> float:
+def wealth_sensitivity(policy_fn: PolicyFn, taus, log_wealths, extra=()) -> float:
     """Average standard deviation of the action across wealth levels, at fixed time.
 
     With CRRA utility the optimal policy does not depend on wealth (homogeneity),
-    so a well-trained agent should score close to zero.
+    so a well-trained agent should score close to zero. ``extra`` fixes the other
+    state variables, as in :func:`tau_wealth_grid`.
     """
-    obs, (n_tau, n_w) = tau_wealth_grid(taus, log_wealths)
+    obs, (n_tau, n_w) = tau_wealth_grid(taus, log_wealths, extra=extra)
     actions = policy_fn(obs).reshape(n_tau, n_w, -1)
     return float(actions.std(dim=1).mean())

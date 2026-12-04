@@ -1,5 +1,6 @@
 """Smoke tests: every figure builds from tables shaped like results/summary and saves."""
 
+import functools
 import itertools
 
 import matplotlib
@@ -11,13 +12,16 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 import pytest  # noqa: E402
 
+from merton.analysis import HEDGING_SD, hedging_dates  # noqa: E402
+from merton.benchmarks import kim_omberg as ko  # noqa: E402
 from merton.benchmarks.closed_form import merton_fraction  # noqa: E402
 from merton.benchmarks.consumption import (  # noqa: E402
     continuous_consumption_rate,
     optimal_consumption_rates,
 )
 from merton.markets.consumption import ConsumptionProblem  # noqa: E402
-from merton.markets.presets import default_single_asset  # noqa: E402
+from merton.markets.kim_omberg import KimOmbergProblem  # noqa: E402
+from merton.markets.presets import default_single_asset, predictable_returns  # noqa: E402
 from merton.plotting import figures as F  # noqa: E402
 from merton.plotting import style as S  # noqa: E402
 
@@ -192,6 +196,59 @@ def consumption_tables(algos=ALGOS) -> tuple[pd.DataFrame, pd.DataFrame, pd.Data
     return actions, summary, corrected
 
 
+HORIZON, CORRELATION = "task.horizon", "task.market_kwargs.correlation"
+HORIZONS, CORRELATIONS = (1.0, 5.0, 10.0, 20.0), (0.0, -0.5, -0.93)
+
+
+@functools.cache
+def hedging_table(algos=tuple(ALGOS)) -> pd.DataFrame:
+    """Learned vs theoretical weights shaped like the export of a predictable-returns sweep."""
+    rows = []
+    for horizon, correlation in itertools.product(HORIZONS, CORRELATIONS):
+        market = predictable_returns(correlation)
+        p = KimOmbergProblem(market, gamma=2.0, horizon=horizon, n_steps=int(4 * horizon))
+        steps, z = (g.ravel() for g in np.meshgrid(hedging_dates(p.n_steps), HEDGING_SD))
+        x = market.sharpe_mean + market.stationary_sd * z
+        sol, (intercept, slope) = ko.discrete_solution(p), ko.myopic_coefficients(p)
+        theory = pd.DataFrame(
+            {
+                "step": steps,
+                "z": z,
+                "time": steps * p.dt,
+                "x": x,
+                "optimal": sol.intercept[steps] + sol.slope[steps] * x,
+                "myopic": intercept + slope * x,
+                "continuous": ko.continuous_policy(p, p.horizon - steps * p.dt, x),
+                "continuous_myopic": ko.continuous_myopic_demand(p, x),
+            }
+        )
+        for i, algo in enumerate(algos):
+            frame = theory.assign(**{HORIZON: horizon, CORRELATION: correlation, ALGO: algo})
+            learned = frame["optimal"] + 0.05 * (i - 1.5) + 0.2 * (frame["step"] == steps.max())
+            for prefix, value in (("learned", learned), ("hedging", learned - frame["myopic"])):
+                frame = frame.assign(**_band(prefix, value, 0.1))
+            rows.append(frame.assign(n_runs=10))
+    return pd.concat(rows, ignore_index=True)
+
+
+def predictability_tables(algos=ALGOS) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Summary and reference-loss tables of a predictable-returns sweep."""
+    summary = pd.concat(
+        [loss_table(HORIZON, HORIZONS, algos).assign(**{CORRELATION: c}) for c in CORRELATIONS],
+        ignore_index=True,
+    )
+    summary[["loss_iqm_bps", "loss_ci_high"]] *= 30
+    references = pd.DataFrame(
+        [
+            {HORIZON: h, CORRELATION: c, "reference": name, "loss_bps": loss * (1 - c) * h / 20}
+            for h, c, (name, loss) in itertools.product(
+                HORIZONS, CORRELATIONS, [("myopic", 100.0), ("unconditional", 800.0)]
+            )
+        ]
+    )
+    return summary, references
+
+
 FIGURES = {  # name: (builder, number of axes)
     "gamma_sweep": (
         lambda: F.gamma_sweep(actions_table(), loss_table("task.gamma", (1.0, 2.0, 5.0))),
@@ -217,6 +274,11 @@ FIGURES = {  # name: (builder, number of axes)
         3,
     ),
     "consumption_summary": (lambda: F.consumption_summary(*consumption_tables()), 4),
+    "hedging_vs_horizon": (lambda: F.hedging_vs_horizon(hedging_table()), 3),
+    "hedging_profiles": (lambda: F.hedging_profiles(hedging_table()), 4),
+    "policy_slices": (lambda: F.policy_slices(hedging_table()), 4),
+    "deviation_surfaces": (lambda: F.deviation_surfaces(hedging_table()), 5),  # + colorbar
+    "predictability_losses": (lambda: F.predictability_losses(*predictability_tables()), 3),
 }
 
 

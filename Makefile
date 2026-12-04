@@ -1,4 +1,4 @@
-.PHONY: install test lint format check tune dev e1 e2 e3 e4 aggregate figures reproduce
+.PHONY: install test lint format check tune dev e1 e2 e3 e4 ablations aggregate figures reproduce
 
 EXP := configs/experiments
 
@@ -35,18 +35,28 @@ e2:  ## E2: correlated pair that must be shorted, one-factor markets with 2, 5 a
 	uv run python scripts/sweep.py $(EXP)/e2_factor.yaml
 
 e3:  ## E3: consumption and investment (Merton 1971) over gamma and the discount rate rho
-	uv run python scripts/sweep.py $(EXP)/e3_consumption.yaml --profiles --corrected
+	uv run python scripts/sweep.py $(EXP)/e3_consumption.yaml --profiles --corrected --exploration
 
 e4:  ## E4: predictable returns (Kim and Omberg 1996) over the horizon and the correlation
 	uv run python scripts/sweep.py $(EXP)/e4_predictability.yaml --hedging
 
+ablations:  ## A1-A3: exploration noise (E3), GAE lambda (E3, E4) and a 4x training budget (E2, E4)
+	uv run python scripts/sweep.py $(EXP)/a1_exploration.yaml --profiles --exploration
+	uv run python scripts/sweep.py $(EXP)/a2_lambda_consumption.yaml --profiles --exploration
+	uv run python scripts/sweep.py $(EXP)/a2_lambda_predictability.yaml --hedging
+	uv run python scripts/sweep.py $(EXP)/a3_budget_factor.yaml
+	uv run python scripts/sweep.py $(EXP)/a3_budget_predictability.yaml --hedging
+
 aggregate:  ## Rebuild results/summary from the raw runs in results/runs (no training)
 	uv run python scripts/aggregate.py configs/dev.yaml $(EXP)/e1_gamma.yaml --surfaces
 	uv run python scripts/aggregate.py $(EXP)/e1_market.yaml $(EXP)/e2_short_sale.yaml $(EXP)/e2_factor.yaml
-	uv run python scripts/aggregate.py $(EXP)/e3_consumption.yaml --profiles --corrected
+	uv run python scripts/aggregate.py $(EXP)/e3_consumption.yaml --profiles --corrected --exploration
 	uv run python scripts/aggregate.py $(EXP)/e4_predictability.yaml --hedging
+	uv run python scripts/aggregate.py $(EXP)/a1_exploration.yaml $(EXP)/a2_lambda_consumption.yaml --profiles --exploration
+	uv run python scripts/aggregate.py $(EXP)/a2_lambda_predictability.yaml $(EXP)/a3_budget_predictability.yaml --hedging
+	uv run python scripts/aggregate.py $(EXP)/a3_budget_factor.yaml
 
 figures:  ## Regenerate every figure from results/summary (no training)
 	uv run python scripts/make_figures.py
 
-reproduce: dev e1 e2 e3 e4 figures  ## Every reported experiment from scratch, then the figures
+reproduce: dev e1 e2 e3 e4 ablations figures  ## Every reported experiment from scratch, then the figures

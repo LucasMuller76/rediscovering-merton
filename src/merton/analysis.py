@@ -20,11 +20,14 @@ Tables written for a sweep named ``<name>``:
 * ``<name>_hedging.csv`` (optional, predictable-returns tasks): learned vs optimal,
   myopic and continuous-time weight over a grid of dates and Sharpe ratios;
 * ``<name>_references.csv`` (optional): welfare loss of each task's reference
-  strategies (e.g. the myopic investor), on the agents' final-evaluation shocks.
+  strategies (e.g. the myopic investor), on the agents' final-evaluation shocks;
+* ``<name>_exploration.csv`` (optional, consumption tasks): each configuration's
+  welfare loss split into the part caused by exploration noise and the rest.
 """
 
 from __future__ import annotations
 
+import json
 import math
 from collections.abc import Sequence
 from pathlib import Path
@@ -54,9 +57,14 @@ HEDGING_DATES = 21  # at most this many decision dates per run
 
 
 def sweep_group_keys(raw: dict) -> list[str]:
-    """The configuration keys that distinguish groups of seeds in a sweep."""
+    """The configuration keys that distinguish groups of seeds in a sweep.
+
+    The grid keys, and the algorithm even when the sweep fixes it, so that every
+    table says which algorithm it shows.
+    """
     grid = (raw.get("sweep") or {}).get("grid") or {}
-    return grid_keys(grid) or ["agent.algo"]
+    keys = grid_keys(grid)
+    return keys if "agent.algo" in keys else [*keys, "agent.algo"]
 
 
 def load_run_config(run_dir: str | Path) -> ExperimentConfig:
@@ -237,6 +245,23 @@ def action_quantities(
     return {f"pi_{k}": actions[..., k] for k in range(actions.shape[-1])}
 
 
+def exploration_best_response(task: Task, policy: GaussianPolicy) -> np.ndarray | None:
+    """Mean actions (N, 2) of the best response to the policy's exploration noise.
+
+    That is what an exact optimizer of the noisy objective would converge to
+    (:func:`merton.benchmarks.exploration.noise_best_response`), given the policy's
+    standard deviations. Only for single-asset consumption tasks; None otherwise.
+    """
+    from merton.benchmarks.exploration import noise_best_response
+
+    problem = task.problem
+    if not isinstance(problem, ConsumptionProblem) or problem.market.n_assets != 1:
+        return None
+    std = policy.std().detach().double().numpy()
+    bounds = task.make_env(2, seed=0).consumption_bounds
+    return noise_best_response(problem, float(std[-1]), float(std[0]), bounds)
+
+
 @torch.no_grad()
 def collect_profiles(
     sweep_dir: str | Path,
@@ -254,6 +279,9 @@ def collect_profiles(
     * ``stochastic_mean``: for agents trained with sampled actions, the average
       consumption rate of the stochastic policy, exp(u + std^2 / 2) / T, which is
       what the policy gradient actually optimizes (equal to ``learned`` otherwise);
+    * ``best_response``: the best response to the run's exploration noise
+      (:func:`exploration_best_response`), equal to the optimum for agents that do
+      not explore and on tasks where noise does not move the best response;
     * ``optimal`` and, on consumption tasks, ``continuous``: the exact discrete-time
       optimum and Merton's (1971) continuous-time consumption rate.
     """
@@ -271,17 +299,21 @@ def collect_profiles(
         policy = load_policy(run_dir)
         actions = policy.act(states)
         learned = action_quantities(task, actions)
-        stochastic = learned
+        optimal = action_quantities(task, task.optimal_fn(states))
+        stochastic, responses = learned, optimal
         if AGENTS[cfg.agent.algo].stochastic and isinstance(task.problem, ConsumptionProblem):
             std = float(policy.std()[-1])
             stochastic = action_quantities(task, actions, log_consumption_std=std)
-        optimal = action_quantities(task, task.optimal_fn(states))
+            best = exploration_best_response(task, policy)
+            if best is not None:  # one action per date: repeat it over the visited states
+                table = torch.as_tensor(best, dtype=actions.dtype)
+                responses = action_quantities(task, table.repeat_interleave(n_paths, dim=0))
         times = (1.0 - task.decision_taus) * env.horizon
 
         for name, values in learned.items():
-            mean, best, noisy = (
+            mean, best, noisy, response = (
                 v.reshape(env.n_steps, -1).mean(1).numpy()
-                for v in (values, optimal[name], stochastic[name])
+                for v in (values, optimal[name], stochastic[name], responses[name])
             )
             if name == "consumption":
                 continuous = continuous_consumption_rate(task.problem, times)
@@ -297,6 +329,7 @@ def collect_profiles(
                         "quantity": name,
                         "learned": float(mean[k]),
                         "stochastic_mean": float(noisy[k]),
+                        "best_response": float(response[k]),
                         "optimal": float(best[k]),
                         "continuous": float(continuous[k]),
                     }
@@ -314,7 +347,7 @@ def collect_profiles(
             "optimal": first["optimal"],
             "continuous": first["continuous"],
         }
-        for column in ("learned", "stochastic_mean"):
+        for column in ("learned", "stochastic_mean", "best_response"):
             point, lower, upper = _ci(group[column].to_numpy())
             row.update({f"{column}_iqm": point, f"{column}_low": lower, f"{column}_high": upper})
         row["n_runs"] = len(group)
@@ -387,6 +420,65 @@ def collect_corrected_losses(sweep_dir: str | Path, by: Sequence[str]) -> pd.Dat
                 "consumption_std_iqm": float(iqm(group["consumption_std"].to_numpy())),
             }
         )
+    return pd.DataFrame(out)
+
+
+def collect_exploration_losses(sweep_dir: str | Path, by: Sequence[str]) -> pd.DataFrame:
+    """Split the welfare loss of every stochastic consumption run: exploration vs the rest.
+
+    The best response to a run's exploration noise (:func:`exploration_best_response`,
+    with the run's learned standard deviations) is what an exact optimizer of the
+    noisy objective would converge to. Its deterministic welfare loss, computed
+    exactly, is the part of the run's loss that exploration causes; the residual (the
+    run's Monte Carlo loss minus that part) is left to optimization and function
+    approximation. Per configuration: IQM and 95% CI of the total, exploration and
+    residual losses, and the IQM of the learned standard deviations.
+    """
+    from merton.agents import AGENTS
+    from merton.benchmarks.exploration import gaussian_policy_value, welfare_loss_bps
+
+    rows = []
+    for final_path in sorted(Path(sweep_dir).glob("*/final.json")):
+        run_dir = final_path.parent
+        cfg = load_run_config(run_dir)
+        task = build_task(cfg.task)
+        if not AGENTS[cfg.agent.algo].stochastic:
+            continue
+        policy = load_policy(run_dir)
+        best = exploration_best_response(task, policy)
+        if best is None:
+            continue
+        bounds = task.make_env(2, seed=0).consumption_bounds
+        value = gaussian_policy_value(task.problem, best[:, -1], best[:, 0], bounds=bounds)
+        exploration = welfare_loss_bps(task.problem, value)
+        loss = json.loads(final_path.read_text())["welfare_loss_bps"]
+        std = policy.std().detach()
+        config = _flat_config(run_dir)
+        rows.append(
+            {
+                **{column: config.get(column) for column in by},
+                "loss": loss,
+                "exploration": exploration,
+                "residual": loss - exploration,
+                "risky_std": float(std[0]),
+                "consumption_std": float(std[-1]),
+            }
+        )
+    if not rows:
+        return pd.DataFrame()
+    frame = pd.DataFrame(rows)
+    out = []
+    for key, group in frame.groupby(list(by), dropna=False, sort=False):
+        key = key if isinstance(key, tuple) else (key,)
+        row = {**dict(zip(by, key, strict=True)), "n_runs": len(group)}
+        for column in ("loss", "exploration", "residual"):
+            point, lower, upper = _ci(group[column].to_numpy())
+            row.update(
+                {f"{column}_iqm_bps": point, f"{column}_ci_low": lower, f"{column}_ci_high": upper}
+            )
+        for column in ("risky_std", "consumption_std"):
+            row[f"{column}_iqm"] = float(iqm(group[column].to_numpy()))
+        out.append(row)
     return pd.DataFrame(out)
 
 
@@ -519,6 +611,7 @@ def export_sweep(
     profiles: bool = False,
     corrected: bool = False,
     hedging: bool = False,
+    exploration: bool = False,
 ) -> dict[str, Path]:
     """Write all summary tables of a sweep; returns {table name: path}.
 
@@ -546,6 +639,8 @@ def export_sweep(
     if hedging:
         tables["hedging"] = collect_hedging(sweep_dir, by)
         tables["references"] = collect_reference_losses(sweep_dir, by)
+    if exploration:
+        tables["exploration"] = collect_exploration_losses(sweep_dir, by)
 
     paths = {}
     for table, frame in tables.items():

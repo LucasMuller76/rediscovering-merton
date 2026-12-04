@@ -1,0 +1,15 @@
+# A3b: four times the training budget (2,000 iterations) with predictable returns
+# (E4, 10-year horizon, correlation -0.93): are the remaining errors (flattening at
+# high Sharpe ratios, hedging kept until the end) a matter of samples?
+base: e4_predictability.yaml
+name: a3_budget_predictability
+task:
+  horizon: 10.0
+  n_steps: 40
+  market_kwargs: {correlation: -0.93}
+train:
+  iterations: 2000
+sweep:
+  seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+  grid:
+    agent.algo: [reinforce, ppo]

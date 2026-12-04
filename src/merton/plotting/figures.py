@@ -17,6 +17,8 @@ from merton.markets.presets import default_single_asset
 from merton.plotting import style as S
 
 ALGO = "agent.algo"
+# One line style per benchmark strategy, the same in every figure.
+DASHED, DOTTED, DASHDOT = (0, (3.5, 1.8)), (0, (1.0, 1.6)), (0, (4.0, 1.5, 1.0, 1.5))
 
 
 def _present(frame: pd.DataFrame) -> list[str]:
@@ -55,6 +57,28 @@ def _theory_handle(label: str, bar: bool = False) -> Line2D:
     if bar:  # a short horizontal tick, as used for per-asset optima
         return Line2D([], [], color=S.INK, marker="_", ms=9, mew=1.4, lw=0, label=label)
     return Line2D([], [], color=S.INK, lw=1.2, label=label)
+
+
+def _strategy_handle(label: str, ls) -> Line2D:
+    return Line2D([], [], color=S.INK, lw=1.0, ls=ls, label=label)
+
+
+def _hollow_handle(label: str, algo: str | None = None) -> Line2D:
+    """Legend entry for the hollow rings that show part of a loss (see _loss_and_part)."""
+    color = S.COLORS[algo] if algo else S.INK_SECONDARY
+    marker = S.MARKERS[algo] if algo else "o"
+    return Line2D(
+        [], [], color=color, marker=marker, ms=RING, mfc=S.SURFACE, mew=1.0, lw=0, label=label
+    )
+
+
+def _groups(ax, values, label: str) -> None:
+    """Equally spaced groups along x, one per value, labeled with the value."""
+    ax.set_xticks(range(len(values)))
+    ax.set_xticklabels([f"{v:g}" for v in values])
+    ax.set_xlim(-0.6, len(values) - 0.4)
+    ax.grid(False, axis="x")
+    ax.set_xlabel(label)
 
 
 def _log_gamma_axis(ax, gammas) -> None:
@@ -494,7 +518,10 @@ def exploration_bias(
 
     The consumption action u enters as exp(u): with exploration noise of std s the
     stochastic policy consumes exp(u + s^2 / 2) / T on average, but its mean action
-    only the median, exp(u) / T, a factor e^{-s^2 / 2} less at every date. Only agents
+    only the median, exp(u) / T, a factor e^{-s^2 / 2} less at every date. The dotted
+    line is the best response to the policy's own noise (exact, see
+    :mod:`merton.benchmarks.exploration`): the mean action that maximizes the expected
+    utility of the noisy policy, which is what policy gradient optimizes. Only agents
     trained with sampled actions are shown; given the corrected-loss table, each
     panel's title reports the learned s (IQM over seeds).
     """
@@ -514,8 +541,9 @@ def exploration_bias(
     )
     for ax, algo in zip(axes[0], algos, strict=True):
         a = frame[frame[ALGO] == algo].sort_values("step")
-        _profile(ax, a, "stochastic_mean", algo, markers=False, ls=(0, (3.5, 1.8)))
+        _profile(ax, a, "stochastic_mean", algo, markers=False, ls=DASHED)
         _profile(ax, a, "learned", algo, markevery=(0, 4))
+        ax.plot(a["time"], 100 * a["best_response_iqm"], color=S.INK, lw=1.1, ls=DOTTED, zorder=4)
         _optimum(ax, a)
         title = S.LABELS[algo]
         if algo in stds:
@@ -526,15 +554,15 @@ def exploration_bias(
         ax.set_xlabel("Years")
     axes[0, 0].set_ylabel("Consumption (% of wealth/yr)")
 
-    dashed = (0, (3.5, 1.8))
     handles = [
         _theory_handle("Optimum (exact)"),
+        _strategy_handle("Best response to the noise (exact)", DOTTED),
         Line2D([], [], color=S.INK_SECONDARY, lw=1.3, label="Mean action, as evaluated"),
         Line2D(
-            [], [], color=S.INK_SECONDARY, lw=1.3, ls=dashed, label="Stochastic policy, on average"
+            [], [], color=S.INK_SECONDARY, lw=1.3, ls=DASHED, label="Stochastic policy, on average"
         ),
     ]
-    S.figure_legend(fig, handles, [h.get_label() for h in handles], y=S.legend_y(fig))
+    S.figure_legend(fig, handles, [h.get_label() for h in handles], ncol=2, y=S.legend_y(fig))
     return fig
 
 
@@ -646,8 +674,6 @@ def _label_dumbbell(ax, summary, corrected, algos, offsets, rho: float) -> None:
 # --- E4 ------------------------------------------------------------------------------------
 
 HORIZON, CORRELATION = "task.horizon", "task.market_kwargs.correlation"
-# One line style per benchmark strategy, the same in every E4 figure.
-DASHED, DOTTED, DASHDOT = (0, (3.5, 1.8)), (0, (1.0, 1.6)), (0, (4.0, 1.5, 1.0, 1.5))
 
 
 def _minus(value: float) -> str:
@@ -671,22 +697,10 @@ def _one_copy(rows: pd.DataFrame) -> pd.DataFrame:
     return rows[rows[ALGO] == rows[ALGO].iloc[0]]
 
 
-def _strategy_handle(label: str, ls) -> Line2D:
-    return Line2D([], [], color=S.INK, lw=1.0, ls=ls, label=label)
-
-
-# Horizons are drawn as equally spaced groups: the algorithms' markers spread over
-# GROUP_WIDTH (in group units) wide enough that A2C and REINFORCE, which often
-# coincide, stay side by side; each benchmark is a segment across its group.
+# Horizons are drawn as equally spaced groups (see _groups): the algorithms' markers
+# spread over GROUP_WIDTH (in group units), wide enough that A2C and REINFORCE, which
+# often coincide, stay side by side; each benchmark is a segment across its group.
 GROUP_WIDTH, SEGMENT_HALF_WIDTH = 0.6, 0.42
-
-
-def _horizon_groups(ax, horizons) -> None:
-    ax.set_xticks(range(len(horizons)))
-    ax.set_xticklabels([f"{h:g}" for h in horizons])
-    ax.set_xlim(-0.6, len(horizons) - 0.4)
-    ax.grid(False, axis="x")
-    ax.set_xlabel("Horizon (years)")
 
 
 def _benchmark_segments(ax, values, ls="-", lw=1.0) -> None:
@@ -731,7 +745,7 @@ def hedging_vs_horizon(hedging: pd.DataFrame) -> plt.Figure:
             a = rows[rows[ALGO] == algo].set_index(HORIZON).loc[horizons]
             x = np.arange(len(horizons)) + offset
             S.errorbar(ax, x, a.hedging_iqm, a.hedging_low, a.hedging_high, algo, label=False)
-        _horizon_groups(ax, horizons)
+        _groups(ax, horizons, "Horizon (years)")
         ax.set_title(_correlation_title(correlation))
     axes[0].set_ylabel("Hedging demand at t = 0")
 
@@ -881,7 +895,7 @@ def predictability_losses(summary: pd.DataFrame, references: pd.DataFrame) -> pl
             x = np.arange(len(horizons)) + offset
             S.errorbar(ax, x, s.loss_iqm_bps, s.loss_ci_low, s.loss_ci_high, algo, label=False)
         S.loss_axis(ax, top=top)
-        _horizon_groups(ax, horizons)
+        _groups(ax, horizons, "Horizon (years)")
         ax.set_title(_correlation_title(correlation))
     axes[0].set_ylabel("Welfare loss (bps per year)")
 
@@ -891,4 +905,270 @@ def predictability_losses(summary: pd.DataFrame, references: pd.DataFrame) -> pl
         *_algo_handles(algos),
     ]
     S.figure_legend(fig, handles, [h.get_label() for h in handles], ncol=3, y=S.legend_y(fig))
+    return fig
+
+
+# --- Ablations (A1-A3) and E5 --------------------------------------------------------------
+
+INIT_STD, GAE_LAMBDA = "agent.init_std", "agent.gae_lambda"
+LOSS_LABEL = "Welfare loss (bps per year)"
+RING = 6.5  # marker size of the hollow rings around a filled marker
+
+
+def _loss_and_part(ax, x, rows: pd.DataFrame, algo: str, part: str = "exploration") -> None:
+    """The loss (filled marker) and the part of it due to ``part`` (a hollow ring), joined.
+
+    The ring is the larger of the two and lies behind, so a loss due entirely to
+    ``part`` reads as a filled marker inside its ring.
+    """
+    ax.vlines(
+        x,
+        rows[f"{part}_iqm_bps"],
+        rows["loss_iqm_bps"],
+        color=S.COLORS[algo],
+        lw=0.6,
+        alpha=0.6,
+        zorder=2,
+    )
+    S.errorbar(
+        ax,
+        x,
+        rows[f"{part}_iqm_bps"],
+        rows[f"{part}_ci_low"],
+        rows[f"{part}_ci_high"],
+        algo,
+        label=False,
+        hollow=True,
+        size=RING,
+    )
+    S.errorbar(
+        ax,
+        x,
+        rows.loss_iqm_bps,
+        rows.loss_ci_low,
+        rows.loss_ci_high,
+        algo,
+        label=False,
+        size=4.0,
+        zorder=4,
+    )
+
+
+def exploration_noise(exploration: pd.DataFrame) -> plt.Figure:
+    """Welfare loss vs the initial exploration noise, and the part of it the noise explains.
+
+    Filled markers: the learned policies, as evaluated (IQM and 95% CI over seeds).
+    Hollow markers: the loss of the exact best response to each policy's final noise,
+    where exploration alone would lead policy gradient. One panel per gamma.
+    """
+    algos = _present(exploration)
+    gammas = np.sort(exploration[GAMMA].unique())
+    stds = np.sort(exploration[INIT_STD].unique())
+    fig, axes = _panels(len(gammas), 2.3)
+    top = exploration[["loss_ci_high", "exploration_ci_high"]].to_numpy().max()
+    offsets = S.dodge(len(algos), 0.3)
+    for ax, gamma in zip(axes, gammas, strict=True):
+        at = exploration[np.isclose(exploration[GAMMA], gamma)]
+        for algo, offset in zip(algos, offsets, strict=True):
+            rows = at[at[ALGO] == algo].set_index(INIT_STD).loc[stds]
+            _loss_and_part(ax, np.arange(len(stds)) + offset, rows, algo)
+        S.loss_axis(ax, top=top)
+        _groups(ax, stds, "Initial exploration std")
+        ax.set_title(f"γ = {gamma:g}")
+    axes[0].set_ylabel(LOSS_LABEL)
+
+    handles = [*_algo_handles(algos), _hollow_handle("Due to the noise alone (exact)")]
+    S.figure_legend(fig, handles, [h.get_label() for h in handles], y=S.legend_y(fig))
+    return fig
+
+
+def _reference_line(ax, rows: pd.DataFrame, algo: str) -> None:
+    """Another algorithm's loss on the same task, across the panel, with its 95% CI band."""
+    ax.axhline(rows["loss_iqm_bps"].iloc[0], color=S.COLORS[algo], lw=1.0, zorder=2)
+    low, high = rows["loss_ci_low"].iloc[0], rows["loss_ci_high"].iloc[0]
+    ax.axhspan(low, high, color=S.COLORS[algo], alpha=0.12, lw=0, zorder=1)
+
+
+def gae_lambda(
+    sweeps: list[pd.DataFrame], references: list[pd.DataFrame], titles: list[str]
+) -> plt.Figure:
+    """A2C's welfare loss vs its GAE lambda, against the other algorithms on the same task.
+
+    One panel per task: A2C over lambda (IQM and 95% CI over seeds), and as horizontal
+    lines the losses of the algorithms in ``references`` (rows of the main experiment
+    on that task). With lambda = 1, A2C's advantage is REINFORCE's. Where a sweep
+    carries the exploration split, hollow markers show the part due to the noise.
+    """
+    algo = "a2c"
+    others = [a for a in _present(pd.concat(references)) if a not in (algo, "pathwise")]
+    fig, axes = plt.subplots(
+        1, len(sweeps), figsize=(S.FULL_WIDTH, 2.3), squeeze=False, gridspec_kw={"wspace": 0.25}
+    )
+    split = False
+    for ax, sweep, reference, title in zip(axes[0], sweeps, references, titles, strict=True):
+        lambdas = np.sort(sweep[GAE_LAMBDA].unique())
+        rows = sweep[sweep[ALGO] == algo].set_index(GAE_LAMBDA).loc[lambdas]
+        x = np.arange(len(lambdas))
+        for other in others:
+            _reference_line(ax, reference[reference[ALGO] == other], other)
+        if "exploration_iqm_bps" in rows:
+            split = True
+            _loss_and_part(ax, x, rows, algo)
+        else:
+            S.errorbar(ax, x, rows.loss_iqm_bps, rows.loss_ci_low, rows.loss_ci_high, algo)
+        ax.set_ylim(0, None)
+        _groups(ax, lambdas, "GAE λ")
+        ax.set_title(title)
+    axes[0, 0].set_ylabel(LOSS_LABEL)
+
+    handles = _algo_handles([algo])
+    handles += [Line2D([], [], color=S.COLORS[a], lw=1.0, label=S.LABELS[a]) for a in others]
+    if split:
+        handles.append(_hollow_handle("A2C, due to the noise alone (exact)", algo))
+    S.figure_legend(fig, handles, [h.get_label() for h in handles], y=S.legend_y(fig))
+    return fig
+
+
+def _curve(ax, rows: pd.DataFrame, algo: str, index: int = 0, n_series: int = 1, **style):
+    """Welfare loss vs simulated episodes: IQM over seeds with its 95% CI band.
+
+    About six markers per curve, staggered across the ``n_series`` curves of a panel.
+    """
+    rows = rows.sort_values("episodes")
+    x = rows["episodes"] / 1e6
+    line = {"color": S.COLORS[algo], "lw": 1.3, "zorder": 3}
+    if style.pop("markers", True):
+        step = max(n_series, round(len(rows) / 6))
+        line.update(marker=S.MARKERS[algo], markevery=(index * step // n_series, step))
+        line.update(ms=3.5, mec=S.SURFACE, mew=0.6)
+    line.update(style)
+    ax.plot(x, rows["welfare_loss_bps_iqm"], **line)
+    low, high = rows["welfare_loss_bps_low"], rows["welfare_loss_bps_high"]
+    ax.fill_between(x, low, high, color=S.COLORS[algo], alpha=0.12, lw=0, zorder=1)
+
+
+def _episodes_axis(ax) -> None:
+    ax.set_xlim(0, None)
+    ax.xaxis.set_major_formatter(S.PLAIN)
+    ax.set_xlabel("Episodes (millions)")
+
+
+def training_budget(
+    base: list[pd.DataFrame], longer: list[pd.DataFrame], titles: list[str]
+) -> plt.Figure:
+    """Learning curves at the standard training budget and at four times as many iterations.
+
+    One panel per task, for the algorithms of the longer runs. Each run anneals its
+    learning rate over its own length, so the two curves differ from the start.
+    """
+    algos = _present(pd.concat(longer))
+    fig, axes = plt.subplots(
+        1,
+        len(base),
+        figsize=(S.FULL_WIDTH, 2.3),
+        sharey=True,
+        squeeze=False,
+        gridspec_kw={"wspace": 0.12},
+    )
+    top = 0.0
+    for ax, short, long, title in zip(axes[0], base, longer, titles, strict=True):
+        for i, algo in enumerate(algos):
+            _curve(ax, short[short[ALGO] == algo], algo, markers=False, ls=DASHED, lw=1.1)
+            _curve(ax, long[long[ALGO] == algo], algo, index=i, n_series=len(algos))
+            for frame in (short, long):
+                top = max(top, frame.loc[frame[ALGO] == algo, "welfare_loss_bps_high"].max())
+        _episodes_axis(ax)
+        ax.set_title(title)
+    S.loss_axis(axes[0, 0], top=top)
+    axes[0, 0].set_ylabel(LOSS_LABEL)
+
+    handles = [
+        *_line_handles(algos),
+        Line2D([], [], color=S.INK_SECONDARY, lw=1.3, label="4× the iterations"),
+        Line2D([], [], color=S.INK_SECONDARY, lw=1.1, ls=DASHED, label="Standard budget"),
+    ]
+    S.figure_legend(fig, handles, [h.get_label() for h in handles], y=S.legend_y(fig))
+    return fig
+
+
+def sample_efficiency(curves: list[pd.DataFrame], titles: list[str]) -> plt.Figure:
+    """Welfare loss vs simulated episodes on one task per problem (IQM, 95% CI band)."""
+    algos = _present(pd.concat(curves))
+    fig, axes = plt.subplots(
+        1,
+        len(curves),
+        figsize=(S.FULL_WIDTH, 2.2),
+        sharey=True,
+        squeeze=False,
+        gridspec_kw={"wspace": 0.1},
+    )
+    for ax, frame, title in zip(axes[0], curves, titles, strict=True):
+        for i, algo in enumerate(algos):
+            _curve(ax, frame[frame[ALGO] == algo], algo, index=i, n_series=len(algos))
+        _episodes_axis(ax)
+        ax.set_title(title)
+    S.loss_axis(axes[0, 0], top=max(c["welfare_loss_bps_high"].max() for c in curves))
+    axes[0, 0].set_ylabel(LOSS_LABEL)
+
+    handles = _line_handles(algos)
+    S.figure_legend(fig, handles, [h.get_label() for h in handles], y=S.legend_y(fig))
+    return fig
+
+
+def algorithm_overview(overview: pd.DataFrame) -> plt.Figure:
+    """Welfare loss of every algorithm on a selection of tasks from each problem.
+
+    ``overview`` holds one row per task and algorithm, in display order: a ``problem``
+    and a ``task`` label and the loss's IQM and 95% CI over seeds. Each problem is a
+    block of rows under its name.
+    """
+    algos = _present(overview)
+    blocks = [
+        (p, list(t.groupby("task", sort=False))) for p, t in overview.groupby("problem", sort=False)
+    ]
+    n_rows = sum(1 + len(tasks) for _, tasks in blocks)
+    fig, ax = plt.subplots(figsize=(S.FULL_WIDTH, 0.45 + 0.2 * n_rows))
+    offsets = -S.dodge(len(algos), 0.6)  # the first algorithm on top
+    ticks, labels, y = [], [], 0.0
+    for problem, tasks in blocks:
+        ax.annotate(
+            problem,
+            xy=(0.0, y),
+            xycoords=("axes fraction", "data"),
+            xytext=(3, 0),
+            textcoords="offset points",
+            va="center",
+            fontsize=7.5,
+            fontweight="medium",
+            color=S.INK,
+        )
+        y -= 1.0
+        for task, rows in tasks:
+            ticks.append(y)
+            labels.append(task)
+            for algo, offset in zip(algos, offsets, strict=True):
+                r = rows[rows[ALGO] == algo]
+                if not r.empty:
+                    S.errorbar(
+                        ax,
+                        r.loss_iqm_bps,
+                        np.full(len(r), y + offset),
+                        r.loss_ci_low,
+                        r.loss_ci_high,
+                        algo,
+                        label=False,
+                        size=3.8,
+                        horizontal=True,
+                    )
+            y -= 1.0
+    ax.set_yticks(ticks)
+    ax.set_yticklabels(labels)
+    ax.tick_params(axis="y", length=0)
+    ax.set_ylim(y + 0.4, 0.6)
+    ax.grid(False, axis="y")
+    S.loss_axis(ax, which="x", top=overview["loss_ci_high"].max())
+    ax.set_xlabel(LOSS_LABEL)
+
+    handles = _algo_handles(algos)
+    S.figure_legend(fig, handles, [h.get_label() for h in handles], y=S.legend_y(fig, 0.1))
     return fig

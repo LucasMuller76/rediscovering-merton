@@ -99,10 +99,10 @@ def surfaces_table(gamma: float = 2.0, algos=ALGOS) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def curves_table(algos=ALGOS) -> pd.DataFrame:
+def curves_table(algos=ALGOS, iterations: int = 100) -> pd.DataFrame:
     rows = []
     for algo in algos:
-        for iteration in range(0, 101, 10):
+        for iteration in range(0, iterations + 1, 10):
             loss = 200 * np.exp(-iteration / 10) + 0.1
             share = 0.75 * (1 - np.exp(-iteration / 20))
             rows.append(
@@ -157,12 +157,14 @@ def profiles_table(gammas=GAMMAS, rhos=RHOS, algos=ALGOS) -> pd.DataFrame:
             rows.append({**key, "quantity": "pi_0", "optimal": pi, "continuous": pi, "n_runs": 10})
             rows[-1].update(_band("learned", pi + 0.01, 0.02))
             rows[-1].update(_band("stochastic_mean", pi + 0.01, 0.02))
+            rows[-1].update(_band("best_response", pi, 0.0))  # Merton's pi*, whatever the noise
             rate = optimal[k]
             rows.append({**key, "quantity": "consumption", "optimal": rate, "n_runs": 10})
             rows[-1]["continuous"] = continuous[k]
             rows[-1].update(_band("learned", MEDIAN_FACTOR[algo] * rate, 0.05 * rate))
             mean = rate if algo == "pathwise" else 1.03 * rate
             rows[-1].update(_band("stochastic_mean", mean, 0.05 * rate))
+            rows[-1].update(_band("best_response", 1.01 * MEDIAN_FACTOR[algo] * rate, 0.01 * rate))
     return pd.DataFrame(rows)
 
 
@@ -249,6 +251,58 @@ def predictability_tables(algos=ALGOS) -> tuple[pd.DataFrame, pd.DataFrame]:
     return summary, references
 
 
+def _loss(prefix: str, value: float) -> dict:
+    return {
+        f"{prefix}_iqm_bps": value,
+        f"{prefix}_ci_low": 0.9 * value,
+        f"{prefix}_ci_high": 1.1 * value,
+    }
+
+
+def exploration_table(algos=("reinforce", "ppo")) -> pd.DataFrame:
+    """Loss split of an exploration-noise sweep (A1): total and the part due to the noise."""
+    rows = []
+    for gamma, std, algo in itertools.product((2.0, 5.0), (0.1, 0.3, 1.0), algos):
+        noise = 100 * gamma * std**2  # grows with the noise variance
+        rest = 10 * gamma / (1 + 10 * std)  # little noise, little exploration: slow learning
+        rows.append({"task.gamma": gamma, "agent.init_std": std, ALGO: algo, "n_runs": 10})
+        rows[-1].update(_loss("loss", noise + rest) | _loss("exploration", noise))
+    return pd.DataFrame(rows)
+
+
+LAMBDA = "agent.gae_lambda"
+
+
+def lambda_tables(split: bool = True) -> tuple[list, list, list]:
+    """A2C over the GAE lambda on two tasks, and the main experiments' rows for them."""
+    consumption = pd.DataFrame(
+        [
+            {LAMBDA: lam, ALGO: "a2c", **_loss("loss", 109 + 300 * (1 - lam))}
+            | (_loss("exploration", 95.0) if split else {})
+            for lam in (0.9, 0.95, 0.99, 1.0)
+        ]
+    )
+    predictability = pd.DataFrame(
+        [{LAMBDA: lam, ALGO: "a2c", **_loss("loss", 38 - 100 * (1 - lam))} for lam in (0.9, 1.0)]
+    )
+    references = [
+        pd.DataFrame([{ALGO: a, **_loss("loss", v)} for a, v in zip(ALGOS, values, strict=True)])
+        for values in ((109, 109, 214, 0.04), (38, 38, 12, 0.2))
+    ]
+    return [consumption, predictability], references, ["(a) Consumption", "(b) Predictability"]
+
+
+def overview_table(algos=ALGOS) -> pd.DataFrame:
+    """Losses of several tasks per problem, in display order (E5 overview)."""
+    rows = []
+    for problem, tasks in (("One asset", ("γ = 1", "γ = 2")), ("Consumption", ("γ = 1",))):
+        for task in tasks:
+            for i, algo in enumerate(algos):
+                rows.append({"problem": problem, "task": task, ALGO: algo})
+                rows[-1].update(_loss("loss", 0.05 * 10**i))
+    return pd.DataFrame(rows)
+
+
 FIGURES = {  # name: (builder, number of axes)
     "gamma_sweep": (
         lambda: F.gamma_sweep(actions_table(), loss_table("task.gamma", (1.0, 2.0, 5.0))),
@@ -279,6 +333,18 @@ FIGURES = {  # name: (builder, number of axes)
     "policy_slices": (lambda: F.policy_slices(hedging_table()), 4),
     "deviation_surfaces": (lambda: F.deviation_surfaces(hedging_table()), 5),  # + colorbar
     "predictability_losses": (lambda: F.predictability_losses(*predictability_tables()), 3),
+    "exploration_noise": (lambda: F.exploration_noise(exploration_table()), 2),
+    "gae_lambda": (lambda: F.gae_lambda(*lambda_tables()), 2),
+    "training_budget": (
+        lambda: F.training_budget(
+            [curves_table(["reinforce", "ppo"])] * 2,
+            [curves_table(["reinforce", "ppo"], iterations=400)] * 2,
+            ["(a) Ten assets", "(b) Predictability"],
+        ),
+        2,
+    ),
+    "sample_efficiency": (lambda: F.sample_efficiency([curves_table()] * 4, list("abcd")), 4),
+    "algorithm_overview": (lambda: F.algorithm_overview(overview_table()), 1),
 }
 
 
@@ -299,6 +365,23 @@ def test_figures_follow_the_algorithms_present():
     labels = [text.get_text() for text in fig.legends[0].get_texts()]
     assert labels == ["Merton (1969) closed form", "A2C", "PPO"]  # fixed order, not input order
     assert len(F.policy_surfaces(surfaces_table(algos=["pathwise"]), gamma=2.0).axes) == 2
+
+
+def test_ablation_legends():
+    labels = [t.get_text() for t in F.exploration_noise(exploration_table()).legends[0].texts]
+    assert labels == ["REINFORCE", "PPO", "Due to the noise alone (exact)"]
+    fig = F.gae_lambda(*lambda_tables(split=False))
+    labels = [t.get_text() for t in fig.legends[0].texts]
+    assert labels == ["A2C", "REINFORCE", "PPO"]  # pathwise is no reference for lambda
+    assert fig.axes[1].get_xticklabels()[0].get_text() == "0.9"
+
+
+def test_overview_rows_follow_the_table():
+    fig = F.algorithm_overview(overview_table(algos=["ppo", "reinforce"]))
+    ax = fig.axes[0]
+    assert [t.get_text() for t in ax.get_yticklabels()] == ["γ = 1", "γ = 2", "γ = 1"]
+    assert [t.get_text() for t in ax.texts] == ["One asset", "Consumption"]
+    assert [t.get_text() for t in fig.legends[0].texts] == ["REINFORCE", "PPO"]
 
 
 def test_parity_counts_tasks_once():

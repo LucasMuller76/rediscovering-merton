@@ -1,0 +1,14 @@
+# A2b: GAE lambda for A2C with predictable returns (E4, 10-year horizon, correlation
+# -0.93), where A2C and REINFORCE lose three times as much as PPO.
+base: e4_predictability.yaml
+name: a2_lambda_predictability
+task:
+  horizon: 10.0
+  n_steps: 40
+  market_kwargs: {correlation: -0.93}
+agent:
+  algo: a2c
+sweep:
+  seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+  grid:
+    agent.gae_lambda: [0.9, 0.95, 0.99, 1.0]

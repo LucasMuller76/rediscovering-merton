@@ -1,0 +1,14 @@
+# A3a: four times the training budget (2,000 iterations, 8.2 million episodes) in the
+# 10-asset factor market (E2), whose learning curves had not flattened after 500.
+# Same frozen hyperparameters; the learning rate anneals over the longer run.
+# A2C, which coincides with REINFORCE at gae_lambda = 1, is left out.
+base: e2_factor.yaml
+name: a3_budget_factor
+task:
+  market_kwargs: {seed: 0, n_assets: 10}
+train:
+  iterations: 2000
+sweep:
+  seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+  grid:
+    agent.algo: [reinforce, ppo]

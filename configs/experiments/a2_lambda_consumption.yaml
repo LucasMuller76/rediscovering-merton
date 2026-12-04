@@ -1,0 +1,14 @@
+# A2a: GAE lambda for A2C in the consumption task (E3, gamma = 2, rho = 2%). At the
+# tuned lambda = 1, A2C's advantage is REINFORCE's return minus a learned baseline;
+# lambda < 1 bootstraps from the critic, trading bias for variance.
+base: e3_consumption.yaml
+name: a2_lambda_consumption
+task:
+  gamma: 2.0
+  rho: 0.02
+agent:
+  algo: a2c
+sweep:
+  seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+  grid:
+    agent.gae_lambda: [0.9, 0.95, 0.99, 1.0]

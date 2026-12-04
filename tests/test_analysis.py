@@ -9,6 +9,7 @@ import torch
 from merton.agents.policy import GaussianPolicy
 from merton.analysis import (
     collect_curves,
+    exploration_best_response,
     export_sweep,
     hedging_dates,
     load_policy,
@@ -17,6 +18,7 @@ from merton.analysis import (
     summarize_actions,
     sweep_group_keys,
 )
+from merton.benchmarks.exploration import noise_best_response
 from merton.sweeps import expand_sweep, run_id
 from merton.tasks import build_task
 from merton.training import evaluate, run_experiment
@@ -50,6 +52,8 @@ def test_sweep_group_keys():
     grid = {"sweep": {"grid": {"task.gamma": [1.0, 2.0], "agent.algo": ["ppo"]}}}
     assert sweep_group_keys(grid) == ["task.gamma", "agent.algo"]
     assert sweep_group_keys({"sweep": {"seeds": [0]}}) == ["agent.algo"]
+    fixed_algo = {"sweep": {"grid": {"agent.gae_lambda": [0.9, 1.0]}}}
+    assert sweep_group_keys(fixed_algo) == ["agent.gae_lambda", "agent.algo"]
 
 
 def test_loaded_policy_reproduces_the_final_evaluation(tiny_sweep):
@@ -137,7 +141,9 @@ def test_profiles_on_a_consumption_task(tmp_path):
     sweep_dir = tmp_path / "runs"
     for overrides in expand_sweep(raw):
         run_experiment(build_config(raw, overrides), sweep_dir / run_id(overrides))
-    paths = export_sweep(raw, sweep_dir, tmp_path / "summary", profiles=True, corrected=True)
+    paths = export_sweep(
+        raw, sweep_dir, tmp_path / "summary", profiles=True, corrected=True, exploration=True
+    )
     actions = pd.read_csv(paths["actions"])  # the risky weight only: its optimum is constant
     assert actions["asset"].tolist() == [0, 0]
     np.testing.assert_allclose(actions["optimal"], 0.75)  # pi* at gamma = 2
@@ -160,6 +166,35 @@ def test_profiles_on_a_consumption_task(tmp_path):
     assert (sampled["stochastic_mean_iqm"] > sampled["learned_iqm"]).all()  # lognormal mean
     pathwise = rates[rates["agent.algo"] == "pathwise"]
     np.testing.assert_allclose(pathwise["stochastic_mean_iqm"], pathwise["learned_iqm"])
+
+    # Best response to the exploration noise: the optimum for an agent that does not
+    # explore, Merton's pi* for the risky weight, and (saving for the noise to come)
+    # less consumption at the start under gamma = 2.
+    np.testing.assert_allclose(pathwise["best_response_iqm"], pathwise["optimal"], rtol=1e-5)
+    weights = profiles[profiles["quantity"] == "pi_0"]
+    np.testing.assert_allclose(weights["best_response_iqm"], 0.75, rtol=1e-5)
+    first = sampled.sort_values("step").iloc[0]
+    assert first["best_response_iqm"] < first["optimal"]
+
+    exploration = pd.read_csv(paths["exploration"])  # agents trained with sampled actions only
+    assert exploration["agent.algo"].tolist() == ["reinforce"]
+    row = exploration.iloc[0]
+    assert row["n_runs"] == 2
+    assert row["exploration_iqm_bps"] > 0
+    assert row["consumption_std_iqm"] == pytest.approx(corrected["consumption_std_iqm"].iloc[0])
+    runs = pd.read_csv(paths["runs"])
+    loss = runs[runs["agent.algo"] == "reinforce"]["welfare_loss_bps"].mean()
+    assert row["loss_iqm_bps"] == pytest.approx(loss, rel=1e-5)  # IQM of two values = mean
+
+
+def test_exploration_best_response_uses_the_policy_noise():
+    task = build_task(TaskConfig(kind="consumption", horizon=2.0, n_steps=4))
+    policy = GaussianPolicy(2, 2, init_std=0.5)
+    best = exploration_best_response(task, policy)
+    bounds = task.make_env(2, seed=0).consumption_bounds
+    np.testing.assert_allclose(best, noise_best_response(task.problem, 0.5, 0.5, bounds))
+    merton = build_task(TaskConfig(kind="merton"))
+    assert exploration_best_response(merton, GaussianPolicy(2, 1)) is None
 
 
 def test_hedging_dates():

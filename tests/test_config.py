@@ -3,10 +3,12 @@ from pathlib import Path
 import pytest
 import yaml
 
-from merton.sweeps import expand_sweep, run_id
+from merton.sweeps import expand_sweep, grid_keys, run_id
+from merton.tasks import build_task
 from merton.utils.config import ExperimentConfig, build_config, load_raw, parse_value
 
-PRESETS = Path(__file__).resolve().parents[1] / "configs" / "agents"
+CONFIGS = Path(__file__).resolve().parents[1] / "configs"
+PRESETS = CONFIGS / "agents"
 
 
 def test_defaults():
@@ -62,3 +64,24 @@ def test_expand_sweep_and_run_ids():
     assert runs[0] == ["agent.lr=0.001", "task.gamma=2.0", "seed=0"]
     assert run_id(runs[0]) == "lr=0.001__gamma=2.0__seed=0"
     assert expand_sweep({"seed": 7}) == [["seed=7"]]
+
+
+def test_zipped_sweep_keys_vary_together():
+    grid = {"task.horizon,task.n_steps": [[1.0, 4], [10.0, 40]], "agent.algo": ["ppo", "a2c"]}
+    runs = expand_sweep({"sweep": {"seeds": [0], "grid": grid}})
+    assert len(runs) == 4
+    assert runs[0] == ["task.horizon=1.0", "task.n_steps=4", "agent.algo=ppo", "seed=0"]
+    assert runs[-1] == ["task.horizon=10.0", "task.n_steps=40", "agent.algo=a2c", "seed=0"]
+    assert run_id(runs[0]) == "horizon=1.0__n_steps=4__algo=ppo__seed=0"
+    assert grid_keys(grid) == ["task.horizon", "task.n_steps", "agent.algo"]
+    with pytest.raises(ValueError, match="must list 2 entries"):
+        expand_sweep({"sweep": {"grid": {"task.horizon,task.n_steps": [[1.0]]}}})
+
+
+@pytest.mark.parametrize(
+    "path", sorted((CONFIGS / "experiments").glob("*.yaml")), ids=lambda path: path.stem
+)
+def test_every_sweep_point_of_the_experiments_builds(path):
+    raw = load_raw(path)
+    for overrides in expand_sweep(raw):
+        build_task(build_config(raw, overrides, PRESETS).task)

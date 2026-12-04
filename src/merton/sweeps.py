@@ -8,6 +8,12 @@ A sweep is declared inside an experiment file::
         agent.lr: [1.0e-4, 3.0e-4]
         task.gamma: [1.0, 2.0]
 
+Keys joined by commas vary together instead of forming a product, e.g. to pair
+each horizon with its number of decision dates::
+
+      grid:
+        task.horizon,task.n_steps: [[1.0, 4], [10.0, 40]]
+
 Every grid point x seed becomes one run stored in ``<out_root>/<name>/<run_id>/``.
 Finished runs (those with a ``final.json``) are skipped, so an interrupted sweep
 can simply be restarted.
@@ -28,16 +34,39 @@ import yaml
 from merton.evaluation.stats import iqm, stratified_bootstrap_ci
 
 
+def grid_axes(grid: dict[str, list]) -> list[tuple[list[str], list[tuple]]]:
+    """The axes of a sweep grid: (keys, values) pairs, several keys for a zipped entry."""
+    axes = []
+    for entry, values in grid.items():
+        keys = [key.strip() for key in entry.split(",")]
+        if len(keys) == 1:
+            rows = [(value,) for value in values]
+        else:
+            rows = [tuple(value) for value in values]
+            if any(len(row) != len(keys) for row in rows):
+                raise ValueError(f"every value of {entry!r} must list {len(keys)} entries")
+        axes.append((keys, rows))
+    return axes
+
+
+def grid_keys(grid: dict[str, list]) -> list[str]:
+    """Every configuration key that a sweep grid varies, zipped entries split."""
+    return [key for keys, _ in grid_axes(grid) for key in keys]
+
+
 def expand_sweep(raw: dict) -> list[list[str]]:
     """List of override lists, one per (grid point, seed)."""
     spec = raw.get("sweep") or {}
-    grid: dict[str, list] = spec.get("grid") or {}
+    axes = grid_axes(spec.get("grid") or {})
     seeds = spec.get("seeds", [raw.get("seed", 0)])
-    keys = list(grid)
     runs = []
-    for values in itertools.product(*(grid[k] for k in keys)):
+    for point in itertools.product(*(rows for _, rows in axes)):
+        overrides = [
+            f"{key}={_fmt(value)}"
+            for (keys, _), row in zip(axes, point, strict=True)
+            for key, value in zip(keys, row, strict=True)
+        ]
         for seed in seeds:
-            overrides = [f"{k}={_fmt(v)}" for k, v in zip(keys, values, strict=True)]
             runs.append([*overrides, f"seed={seed}"])
     return runs
 

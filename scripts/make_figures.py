@@ -28,13 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SUMMARY = ROOT / "results" / "summary"
 PDF_DIR = ROOT / "paper" / "figures"
 PNG_DIR = ROOT / "assets"
-README_FIGURES = {
-    "e1_gamma_sweep",
-    "e2_weights",
-    "e3_consumption_profiles",
-    "e4_hedging_horizon",
-    "e5_overview",
-}
+README_FIGURES = {"e3_exploration_bias", "e5_overview"}
 
 
 def table(name: str) -> pd.DataFrame:

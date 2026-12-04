@@ -1,10 +1,10 @@
 cff-version: 1.2.0
 message: "If you use this code or its results, please cite it as below."
-title: "Rediscovering Merton: Can Model-Free Reinforcement Learning Recover Optimal Portfolio and Consumption Rules?"
+title: "Rediscovering Merton: How Close Does Model-Free Policy Gradient Come to Optimal Portfolio and Consumption Rules?"
 authors:
   - family-names: "Müller de Azevedo"
     given-names: "Lucas"
-version: "0.4.0"
+version: "1.0.0"
 repository-code: "https://github.com/LucasMuller76/rediscovering-merton"
 license: MIT
 keywords:

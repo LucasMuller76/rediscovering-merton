@@ -1,6 +1,6 @@
 [project]
 name = "rediscovering-merton"
-version = "0.4.0"
+version = "1.0.0"
 description = "Can model-free reinforcement learning recover optimal portfolio and consumption rules? A benchmark study against Merton-type closed-form solutions."
 readme = "README.md"
 license = "MIT"

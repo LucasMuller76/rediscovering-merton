@@ -5,6 +5,7 @@ Examples:
     uv run python scripts/sweep.py configs/experiments/e1_gamma.yaml --surfaces
     uv run python scripts/sweep.py configs/experiments/e3_consumption.yaml --profiles --corrected
     uv run python scripts/sweep.py configs/experiments/e4_predictability.yaml --hedging
+    uv run python scripts/sweep.py configs/experiments/a1_exploration.yaml --profiles --exploration
     uv run python scripts/sweep.py configs/dev.yaml --summary-only
 """
 
@@ -42,6 +43,11 @@ def main() -> None:
         action="store_true",
         help="also export hedging demands and reference losses (predictable-returns tasks)",
     )
+    parser.add_argument(
+        "--exploration",
+        action="store_true",
+        help="also split welfare losses into exploration and the rest (consumption tasks)",
+    )
     args = parser.parse_args()
 
     raw = load_raw(args.config)
@@ -58,6 +64,7 @@ def main() -> None:
         profiles=args.profiles,
         corrected=args.corrected,
         hedging=args.hedging,
+        exploration=args.exploration,
     )
     summary = pd.read_csv(paths["summary"])
     with pd.option_context("display.width", 200, "display.max_columns", 20):

@@ -36,6 +36,11 @@ def main() -> None:
         action="store_true",
         help="also export hedging demands and reference losses (predictable-returns tasks)",
     )
+    parser.add_argument(
+        "--exploration",
+        action="store_true",
+        help="also split welfare losses into exploration and the rest (consumption tasks)",
+    )
     args = parser.parse_args()
 
     for config in args.configs:
@@ -52,6 +57,7 @@ def main() -> None:
             profiles=args.profiles,
             corrected=args.corrected,
             hedging=args.hedging,
+            exploration=args.exploration,
         )
         print(f"{raw.get('name')}: " + ", ".join(p.name for p in paths.values()))
 

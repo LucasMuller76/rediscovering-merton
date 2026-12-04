@@ -10,6 +10,7 @@ from merton.agents.policy import GaussianPolicy
 from merton.analysis import (
     collect_curves,
     export_sweep,
+    hedging_dates,
     load_policy,
     load_run_config,
     mean_corrected_policy,
@@ -159,6 +160,58 @@ def test_profiles_on_a_consumption_task(tmp_path):
     assert (sampled["stochastic_mean_iqm"] > sampled["learned_iqm"]).all()  # lognormal mean
     pathwise = rates[rates["agent.algo"] == "pathwise"]
     np.testing.assert_allclose(pathwise["stochastic_mean_iqm"], pathwise["learned_iqm"])
+
+
+def test_hedging_dates():
+    assert hedging_dates(4).tolist() == [0, 1, 2, 3]
+    assert hedging_dates(21).tolist() == list(range(21))
+    assert hedging_dates(40).tolist() == [*range(0, 40, 2), 39]
+    assert hedging_dates(80).tolist() == [*range(0, 80, 4), 79]
+    assert hedging_dates(1).tolist() == [0]
+
+
+def test_hedging_and_reference_tables_on_a_predictable_returns_task(tmp_path):
+    raw = {
+        "name": "tiny_predictability",
+        "task": {"kind": "kim_omberg", "market": "predictable_returns", "max_leverage": 10.0},
+        "agent": {"batch_size": 128},
+        "train": {"iterations": 2, "eval_every": 2, "eval_paths": 512, "final_eval_paths": 4096},
+        "sweep": {
+            "seeds": [0, 1],
+            "grid": {
+                "task.horizon,task.n_steps": [[1.0, 4], [5.0, 30]],
+                "agent.algo": ["pathwise"],
+            },
+        },
+    }
+    sweep_dir = tmp_path / "runs"
+    for overrides in expand_sweep(raw):
+        run_experiment(build_config(raw, overrides), sweep_dir / run_id(overrides))
+    paths = export_sweep(raw, sweep_dir, tmp_path / "summary", hedging=True)
+    assert {"hedging", "references"} <= set(paths)
+    assert "actions" not in paths  # the optimal weight is not a constant
+
+    hedging = pd.read_csv(paths["hedging"])
+    assert (hedging["n_runs"] == 2).all()
+    short = hedging[hedging["task.horizon"] == 1.0]
+    long = hedging[hedging["task.horizon"] == 5.0]
+    assert len(short) == 4 * 9 and len(long) == len(hedging_dates(30)) * 9
+    difference = hedging["learned_iqm"] - hedging["myopic"]  # tables keep 6 significant digits
+    np.testing.assert_allclose(hedging["hedging_iqm"], difference, rtol=1e-4, atol=1e-4)
+    last = long[long["step"] == 29]
+    np.testing.assert_allclose(last["optimal"], last["myopic"], rtol=1e-5)  # one period left
+    start = long[(long["step"] == 0) & (long["z"] == 0.0)].iloc[0]
+    assert start["x"] == pytest.approx(build_task(build_config(raw).task).probe_state[0])
+    assert start["optimal"] > start["myopic"] + 0.3  # mean reversion: positive hedging demand
+    assert start["continuous"] == pytest.approx(start["optimal"], abs=0.05)
+    assert start["continuous_myopic"] == pytest.approx(start["myopic"], abs=0.05)
+
+    references = pd.read_csv(paths["references"])
+    assert "agent.algo" not in references
+    assert len(references) == 2 * 2  # horizons x reference strategies
+    for _, group in references.groupby("task.horizon"):
+        losses = group.set_index("reference")["loss_bps"]
+        assert 0 < losses["myopic"] < losses["unconditional"]
 
 
 def test_mean_corrected_policy_consumes_the_stochastic_mean():

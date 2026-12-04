@@ -31,6 +31,11 @@ def main() -> None:
         action="store_true",
         help="also evaluate the mean-corrected policies (consumption tasks)",
     )
+    parser.add_argument(
+        "--hedging",
+        action="store_true",
+        help="also export hedging demands and reference losses (predictable-returns tasks)",
+    )
     args = parser.parse_args()
 
     for config in args.configs:
@@ -46,6 +51,7 @@ def main() -> None:
             surfaces=args.surfaces,
             profiles=args.profiles,
             corrected=args.corrected,
+            hedging=args.hedging,
         )
         print(f"{raw.get('name')}: " + ", ".join(p.name for p in paths.values()))
 

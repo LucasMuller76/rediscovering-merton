@@ -4,6 +4,7 @@ Examples:
     uv run python scripts/sweep.py configs/tuning/ppo.yaml --workers 9
     uv run python scripts/sweep.py configs/experiments/e1_gamma.yaml --surfaces
     uv run python scripts/sweep.py configs/experiments/e3_consumption.yaml --profiles --corrected
+    uv run python scripts/sweep.py configs/experiments/e4_predictability.yaml --hedging
     uv run python scripts/sweep.py configs/dev.yaml --summary-only
 """
 
@@ -36,6 +37,11 @@ def main() -> None:
         action="store_true",
         help="also evaluate the mean-corrected policies (consumption tasks)",
     )
+    parser.add_argument(
+        "--hedging",
+        action="store_true",
+        help="also export hedging demands and reference losses (predictable-returns tasks)",
+    )
     args = parser.parse_args()
 
     raw = load_raw(args.config)
@@ -51,6 +57,7 @@ def main() -> None:
         surfaces=args.surfaces,
         profiles=args.profiles,
         corrected=args.corrected,
+        hedging=args.hedging,
     )
     summary = pd.read_csv(paths["summary"])
     with pd.option_context("display.width", 200, "display.max_columns", 20):

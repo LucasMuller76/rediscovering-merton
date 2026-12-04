@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SUMMARY = ROOT / "results" / "summary"
 PDF_DIR = ROOT / "paper" / "figures"
 PNG_DIR = ROOT / "assets"
-README_FIGURES = {"e1_gamma_sweep", "e2_weights", "e3_consumption_profiles"}
+README_FIGURES = {"e1_gamma_sweep", "e2_weights", "e3_consumption_profiles", "e4_hedging_horizon"}
 
 
 def table(name: str) -> pd.DataFrame:
@@ -66,6 +66,13 @@ FIGURES: dict[str, Callable] = {
     ),
     "e3_learning_curves": lambda: F.learning_curves(  # gamma = 5, where the agents fail
         at_rho(table("e3_consumption_curves"), 0.02), gamma=5.0, optimal=0.3, optimum_in_legend=True
+    ),
+    "e4_hedging_horizon": lambda: F.hedging_vs_horizon(table("e4_predictability_hedging")),
+    "e4_hedging_profiles": lambda: F.hedging_profiles(table("e4_predictability_hedging")),
+    "e4_policy_slices": lambda: F.policy_slices(table("e4_predictability_hedging")),
+    "e4_deviation_surfaces": lambda: F.deviation_surfaces(table("e4_predictability_hedging")),
+    "e4_welfare": lambda: F.predictability_losses(
+        table("e4_predictability_summary"), table("e4_predictability_references")
     ),
 }
 

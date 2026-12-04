@@ -52,7 +52,9 @@ def evaluate(task: Task, policy_fn: PolicyFn, n_paths: int, seed: int) -> dict[s
         "welfare_stderr_bps": welfare.stderr_bps,
         "log_ce": welfare.log_ce_policy,
         "policy_rmse": policy_rmse(policy_fn, task.optimal_fn, states),
-        "wealth_sensitivity": wealth_sensitivity(policy_fn, task.decision_taus, PROBE_LOG_WEALTH),
+        "wealth_sensitivity": wealth_sensitivity(
+            policy_fn, task.decision_taus, PROBE_LOG_WEALTH, extra=task.probe_state
+        ),
     }
     out.update({f"action_{k}": a for k, a in enumerate(mean_action)})
     return out

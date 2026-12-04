@@ -9,7 +9,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from matplotlib.lines import Line2D
-from matplotlib.ticker import LogLocator
+from matplotlib.ticker import LogLocator, MaxNLocator
 
 from merton.benchmarks.closed_form import merton_fraction
 from merton.markets.merton import MertonMarket
@@ -36,6 +36,16 @@ def _algo_handles(algos: list[str]) -> list[Line2D]:
             mew=0.7,
             lw=0,
             label=S.LABELS[a],
+        )
+        for a in algos
+    ]
+
+
+def _line_handles(algos: list[str]) -> list[Line2D]:
+    """Legend entries for algorithms drawn as lines with markers."""
+    return [
+        Line2D(
+            [], [], color=S.COLORS[a], marker=S.MARKERS[a], ms=3.5, mec=S.SURFACE, label=S.LABELS[a]
         )
         for a in algos
     ]
@@ -405,17 +415,28 @@ def _years_axis(ax, horizon: float) -> None:
     ax.xaxis.set_major_formatter(S.PLAIN)
 
 
-def _profile(ax, rows: pd.DataFrame, column: str, algo: str, *, index=0, n_series=1, **style):
-    """IQM over seeds of a consumption profile (in %), with its 95% CI band."""
-    x = rows["time"]
+def _profile(
+    ax,
+    rows: pd.DataFrame,
+    column: str,
+    algo: str,
+    *,
+    index=0,
+    n_series=1,
+    scale=100.0,
+    x: str = "time",
+    **style,
+):
+    """IQM over seeds of a profile over time (by default in %), with its 95% CI band."""
+    x = rows[x]
     line = {"color": S.COLORS[algo], "lw": 1.3, "zorder": 3}
     if style.pop("markers", True):  # staggered, so coinciding paths stay distinguishable
         every = 2 * n_series
         line.update(marker=S.MARKERS[algo], markevery=(2 * index, every), ms=3.5)
         line.update(mec=S.SURFACE, mew=0.6)
     line.update(style)
-    ax.plot(x, 100 * rows[f"{column}_iqm"], **line)
-    low, high = (100 * rows[f"{column}_{bound}"] for bound in ("low", "high"))
+    ax.plot(x, scale * rows[f"{column}_iqm"], **line)
+    low, high = (scale * rows[f"{column}_{bound}"] for bound in ("low", "high"))
     ax.fill_between(x, low, high, color=S.COLORS[algo], alpha=0.12, lw=0, zorder=1)
 
 
@@ -457,13 +478,7 @@ def consumption_profiles(profiles: pd.DataFrame, horizon: float = 10.0) -> plt.F
         if col == 0:
             ax.set_ylabel("Consumption (% of wealth/yr)")
 
-    handles = [_theory_handle("Optimum (exact)")]
-    handles += [
-        Line2D(
-            [], [], color=S.COLORS[a], marker=S.MARKERS[a], ms=3.5, mec=S.SURFACE, label=S.LABELS[a]
-        )
-        for a in algos
-    ]
+    handles = [_theory_handle("Optimum (exact)"), *_line_handles(algos)]
     S.figure_legend(fig, handles, [h.get_label() for h in handles], y=S.legend_y(fig))
     return fig
 
@@ -626,3 +641,254 @@ def _label_dumbbell(ax, summary, corrected, algos, offsets, rho: float) -> None:
             fontsize=6.5,
             color=S.INK_SECONDARY,
         )
+
+
+# --- E4 ------------------------------------------------------------------------------------
+
+HORIZON, CORRELATION = "task.horizon", "task.market_kwargs.correlation"
+# One line style per benchmark strategy, the same in every E4 figure.
+DASHED, DOTTED, DASHDOT = (0, (3.5, 1.8)), (0, (1.0, 1.6)), (0, (4.0, 1.5, 1.0, 1.5))
+
+
+def _minus(value: float) -> str:
+    """A number with a typographic minus sign."""
+    return f"{value:g}".replace("-", "\N{MINUS SIGN}")
+
+
+def _correlation_title(correlation: float) -> str:
+    if correlation == 0:
+        return "No correlation"
+    return f"Correlation {_minus(correlation)}"
+
+
+def _correlations(frame: pd.DataFrame) -> list[float]:
+    """From no correlation to the most negative one."""
+    return sorted(frame[CORRELATION].unique(), reverse=True)
+
+
+def _one_copy(rows: pd.DataFrame) -> pd.DataFrame:
+    """The theory columns repeat for every algorithm: keep the first algorithm's rows."""
+    return rows[rows[ALGO] == rows[ALGO].iloc[0]]
+
+
+def _strategy_handle(label: str, ls) -> Line2D:
+    return Line2D([], [], color=S.INK, lw=1.0, ls=ls, label=label)
+
+
+# Horizons are drawn as equally spaced groups: the algorithms' markers spread over
+# GROUP_WIDTH (in group units) wide enough that A2C and REINFORCE, which often
+# coincide, stay side by side; each benchmark is a segment across its group.
+GROUP_WIDTH, SEGMENT_HALF_WIDTH = 0.6, 0.42
+
+
+def _horizon_groups(ax, horizons) -> None:
+    ax.set_xticks(range(len(horizons)))
+    ax.set_xticklabels([f"{h:g}" for h in horizons])
+    ax.set_xlim(-0.6, len(horizons) - 0.4)
+    ax.grid(False, axis="x")
+    ax.set_xlabel("Horizon (years)")
+
+
+def _benchmark_segments(ax, values, ls="-", lw=1.0) -> None:
+    """One horizontal segment per horizon group, behind the markers."""
+    x = np.arange(len(values))
+    left, right = x - SEGMENT_HALF_WIDTH, x + SEGMENT_HALF_WIDTH
+    ax.hlines(values, left, right, colors=S.INK, linestyles=ls, lw=lw, zorder=2)
+
+
+def _panels(n: int, height: float, wspace: float = 0.08) -> tuple[plt.Figure, np.ndarray]:
+    fig, axes = plt.subplots(
+        1,
+        n,
+        figsize=(S.FULL_WIDTH, height),
+        sharey=True,
+        squeeze=False,
+        gridspec_kw={"wspace": wspace},
+    )
+    return fig, axes[0]
+
+
+def hedging_vs_horizon(hedging: pd.DataFrame) -> plt.Figure:
+    """Hedging demand at the start of the horizon and the long-run Sharpe ratio, vs the horizon.
+
+    Hedging demand is a risky weight minus the myopic weight (the one-period optimum),
+    learned (IQM and 95% CI over seeds) or optimal. One panel per correlation between
+    stock returns and Sharpe-ratio shocks.
+    """
+    start = hedging[(hedging["step"] == 0) & np.isclose(hedging["z"], 0.0)]
+    algos, correlations = _present(start), _correlations(start)
+    horizons = np.sort(start[HORIZON].unique())
+    fig, axes = _panels(len(correlations), 2.25)
+    offsets = S.dodge(len(algos), GROUP_WIDTH)
+    for ax, correlation in zip(axes, correlations, strict=True):
+        rows = start[np.isclose(start[CORRELATION], correlation)]
+        theory = _one_copy(rows).set_index(HORIZON).loc[horizons]
+        ax.axhline(0.0, color=S.AXIS, lw=0.6, zorder=1)
+        _benchmark_segments(ax, theory["optimal"] - theory["myopic"], lw=1.1)
+        continuous = theory["continuous"] - theory["continuous_myopic"]
+        _benchmark_segments(ax, continuous, ls=DASHED)
+        for algo, offset in zip(algos, offsets, strict=True):
+            a = rows[rows[ALGO] == algo].set_index(HORIZON).loc[horizons]
+            x = np.arange(len(horizons)) + offset
+            S.errorbar(ax, x, a.hedging_iqm, a.hedging_low, a.hedging_high, algo, label=False)
+        _horizon_groups(ax, horizons)
+        ax.set_title(_correlation_title(correlation))
+    axes[0].set_ylabel("Hedging demand at t = 0")
+
+    handles = [
+        _theory_handle("Optimum, quarterly decisions (exact)"),
+        _strategy_handle("Kim and Omberg (1996), continuous time", DASHED),
+        *_algo_handles(algos),
+    ]
+    S.figure_legend(fig, handles, [h.get_label() for h in handles], ncol=3, y=S.legend_y(fig))
+    return fig
+
+
+def hedging_profiles(hedging: pd.DataFrame, correlation: float = -0.93) -> plt.Figure:
+    """Hedging demand at the long-run Sharpe ratio over the investment period, per horizon."""
+    rows = hedging[np.isclose(hedging["z"], 0.0) & np.isclose(hedging[CORRELATION], correlation)]
+    algos, horizons = _present(rows), sorted(rows[HORIZON].unique())
+    fig, axes = _panels(len(horizons), 2.1, wspace=0.16)  # room between the year labels
+    for ax, horizon in zip(axes, horizons, strict=True):
+        at = rows[np.isclose(rows[HORIZON], horizon)]
+        ax.axhline(0.0, color=S.AXIS, lw=0.6, zorder=1)
+        for i, algo in enumerate(algos):
+            a = at[at[ALGO] == algo].sort_values("step")
+            _profile(ax, a, "hedging", algo, index=i, n_series=len(algos), scale=1.0)
+        theory = _one_copy(at).sort_values("step")
+        ax.plot(theory["time"], theory["optimal"] - theory["myopic"], color=S.INK, lw=1.1, zorder=5)
+        ax.set_xlim(0, horizon)
+        ax.xaxis.set_major_locator(MaxNLocator(nbins=4, steps=[1, 2, 2.5, 5, 10]))
+        ax.xaxis.set_major_formatter(S.PLAIN)
+        ax.set_title(f"{horizon:g}-year horizon")
+        ax.set_xlabel("Years")
+    axes[0].set_ylabel("Hedging demand")
+
+    handles = [_theory_handle("Optimum (exact)"), *_line_handles(algos)]
+    S.figure_legend(fig, handles, [h.get_label() for h in handles], y=S.legend_y(fig))
+    return fig
+
+
+def policy_slices(hedging: pd.DataFrame, correlation: float = -0.93, step: int = 0) -> plt.Figure:
+    """Learned vs optimal and myopic risky weight across Sharpe ratios at one date, per horizon.
+
+    The learned weights are lines (IQM over seeds, 95% CI band) through the evaluated
+    Sharpe ratios, with staggered markers: offsetting them sideways instead would
+    misplace them against the steep optimal line.
+    """
+    rows = hedging[(hedging["step"] == step) & np.isclose(hedging[CORRELATION], correlation)]
+    algos, horizons = _present(rows), sorted(rows[HORIZON].unique())
+    fig, axes = _panels(len(horizons), 2.3)
+    for ax, horizon in zip(axes, horizons, strict=True):
+        at = rows[np.isclose(rows[HORIZON], horizon)]
+        theory = _one_copy(at).sort_values("z")
+        ax.plot(theory["x"], theory["myopic"], color=S.INK, lw=1.0, ls=DOTTED, zorder=4)
+        ax.plot(theory["x"], theory["optimal"], color=S.INK, lw=1.1, zorder=4)
+        for i, algo in enumerate(algos):
+            a = at[at[ALGO] == algo].sort_values("z")
+            every = (i, len(algos))
+            _profile(ax, a, "learned", algo, scale=1.0, x="x", lw=1.1, markevery=every)
+        ax.set_title(f"{horizon:g}-year horizon")
+        ax.set_xlabel("Sharpe ratio X")
+    axes[0].set_ylabel("Risky weight π")
+
+    handles = [
+        _theory_handle("Optimum (exact)"),
+        _strategy_handle("Myopic", DOTTED),
+        *_line_handles(algos),
+    ]
+    S.figure_legend(fig, handles, [h.get_label() for h in handles], y=S.legend_y(fig))
+    return fig
+
+
+def _cell_edges(centers: np.ndarray) -> np.ndarray:
+    """Edges of the cells around sorted centers, halfway between neighbors."""
+    inner = 0.5 * (centers[1:] + centers[:-1])
+    first = centers[0] - (inner[0] - centers[0])
+    last = centers[-1] + (centers[-1] - inner[-1])
+    return np.concatenate([[first], inner, [last]])
+
+
+def deviation_surfaces(
+    hedging: pd.DataFrame, correlation: float = -0.93, horizon: float = 20.0
+) -> plt.Figure:
+    """Learned minus optimal risky weight over (date, Sharpe ratio), IQM over seeds.
+
+    The Sharpe ratio is measured in stationary standard deviations from its long-run
+    mean: about 95% of the states the investor visits lie within 2 of them.
+    """
+    at = np.isclose(hedging[CORRELATION], correlation) & np.isclose(hedging[HORIZON], horizon)
+    frame = hedging[at].assign(deviation=lambda f: f["learned_iqm"] - f["optimal"])
+    algos = _present(frame)
+    times, zs = np.sort(frame["time"].unique()), np.sort(frame["z"].unique())
+    limit = max(0.1, math.ceil(frame["deviation"].abs().max() * 10) / 10)
+    fig, axes = plt.subplots(
+        1, len(algos), figsize=(S.FULL_WIDTH, 2.05), sharey=True, gridspec_kw={"wspace": 0.08}
+    )
+    axes = np.atleast_1d(axes)
+    mesh = None
+    for ax, algo in zip(axes, algos, strict=True):
+        a = frame[frame[ALGO] == algo]
+        grid = a.pivot_table(index="z", columns="time", values="deviation").loc[zs, times]
+        mesh = ax.pcolormesh(
+            _cell_edges(times),
+            _cell_edges(zs),
+            grid.to_numpy(),
+            cmap=S.DIVERGING,
+            vmin=-limit,
+            vmax=limit,
+            shading="flat",
+        )
+        ax.set_title(S.LABELS[algo])
+        ax.set_xlim(0, horizon)
+        locator = MaxNLocator(nbins=4, steps=[1, 2, 2.5, 5, 10], prune="upper")  # panels abut
+        ax.xaxis.set_major_locator(locator)
+        ax.xaxis.set_major_formatter(S.PLAIN)
+        ax.set_xlabel("Years")
+        ax.grid(False)
+        for spine in ax.spines.values():
+            spine.set_visible(False)
+    axes[0].set_yticks([-2, -1, 0, 1, 2])
+    axes[0].yaxis.set_major_formatter(S.PLAIN)
+    axes[0].set_ylabel("Sharpe ratio (sd from mean)")
+    colorbar = fig.colorbar(mesh, ax=axes, fraction=0.025, pad=0.02)
+    colorbar.set_label("Learned π − optimal π")
+    colorbar.outline.set_visible(False)
+    colorbar.ax.tick_params(color=S.AXIS, labelcolor=S.INK_SECONDARY)
+    return fig
+
+
+def predictability_losses(summary: pd.DataFrame, references: pd.DataFrame) -> plt.Figure:
+    """Welfare loss vs the horizon, next to that of the myopic and the unconditional investor.
+
+    The myopic investor times the market but does not hedge; the unconditional one
+    holds the myopic weight at the long-run Sharpe ratio, ignoring predictability.
+    """
+    algos, correlations = _present(summary), _correlations(summary)
+    horizons = np.sort(summary[HORIZON].unique())
+    fig, axes = _panels(len(correlations), 2.35)
+    top = max(summary["loss_ci_high"].max(), references["loss_bps"].max())
+    offsets = S.dodge(len(algos), GROUP_WIDTH)
+    styles = {"unconditional": DASHDOT, "myopic": DOTTED}
+    for ax, correlation in zip(axes, correlations, strict=True):
+        refs = references[np.isclose(references[CORRELATION], correlation)]
+        for name, ls in styles.items():
+            r = refs[refs["reference"] == name].set_index(HORIZON).loc[horizons]
+            _benchmark_segments(ax, r["loss_bps"], ls=ls)
+        at = summary[np.isclose(summary[CORRELATION], correlation)]
+        for algo, offset in zip(algos, offsets, strict=True):
+            s = at[at[ALGO] == algo].set_index(HORIZON).loc[horizons]
+            x = np.arange(len(horizons)) + offset
+            S.errorbar(ax, x, s.loss_iqm_bps, s.loss_ci_low, s.loss_ci_high, algo, label=False)
+        S.loss_axis(ax, top=top)
+        _horizon_groups(ax, horizons)
+        ax.set_title(_correlation_title(correlation))
+    axes[0].set_ylabel("Welfare loss (bps per year)")
+
+    handles = [
+        _strategy_handle("Unconditional investor", DASHDOT),
+        _strategy_handle("Myopic investor", DOTTED),
+        *_algo_handles(algos),
+    ]
+    S.figure_legend(fig, handles, [h.get_label() for h in handles], ncol=3, y=S.legend_y(fig))
+    return fig

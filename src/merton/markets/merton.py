@@ -146,7 +146,7 @@ class MertonEnv(VectorEnv):
         self.t = 0
         self.log_wealth = torch.empty(0)
 
-    def reset(self) -> torch.Tensor:
+    def reset(self, noise: torch.Tensor | None = None) -> torch.Tensor:
         self.t = 0
         log_w = torch.full(
             (self.batch_size,), math.log(self.problem.w0), dtype=self.dtype, device=self.device

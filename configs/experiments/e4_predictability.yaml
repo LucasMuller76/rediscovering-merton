@@ -1,0 +1,19 @@
+# E4: predictable returns (Kim and Omberg, 1996). The stock's Sharpe ratio X follows
+# a mean-reverting process whose shocks are correlated with stock returns, calibrated
+# to Barberis (2000) as in Wachter (2002). gamma = 2, quarterly decisions, horizons of
+# 1 to 20 years. The optimal weight is the myopic demand X / (gamma sigma) plus an
+# intertemporal hedging demand, which grows with the horizon when the correlation is
+# negative and vanishes (up to a term of order dt) when it is 0.
+base: ../dev.yaml
+name: e4_predictability
+task:
+  kind: kim_omberg
+  market: predictable_returns
+  gamma: 2.0
+  max_leverage: 10.0  # the optimal weight reaches about 8 three standard deviations above X_bar
+sweep:
+  seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+  grid:
+    task.horizon,task.n_steps: [[1.0, 4], [5.0, 20], [10.0, 40], [20.0, 80]]
+    task.market_kwargs.correlation: [0.0, -0.5, -0.93]
+    agent.algo: [reinforce, a2c, ppo, pathwise]

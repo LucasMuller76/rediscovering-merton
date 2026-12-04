@@ -16,11 +16,16 @@ Tables written for a sweep named ``<name>``:
 * ``<name>_profiles.csv`` (optional): learned vs optimal policy at each decision
   date, in economic units (risky weights, consumption rate per year);
 * ``<name>_corrected.csv`` (optional, consumption tasks): welfare loss of the
-  mean-corrected policy of every agent trained with sampled actions.
+  mean-corrected policy of every agent trained with sampled actions;
+* ``<name>_hedging.csv`` (optional, predictable-returns tasks): learned vs optimal,
+  myopic and continuous-time weight over a grid of dates and Sharpe ratios;
+* ``<name>_references.csv`` (optional): welfare loss of each task's reference
+  strategies (e.g. the myopic investor), on the agents' final-evaluation shocks.
 """
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -31,11 +36,12 @@ import yaml
 
 from merton.agents.policy import GaussianPolicy
 from merton.benchmarks.closed_form import merton_fraction
-from merton.evaluation.metrics import visited_states, welfare_loss
+from merton.evaluation.metrics import tau_wealth_grid, visited_states, welfare_loss
 from merton.evaluation.stats import iqm, stratified_bootstrap_ci
 from merton.markets.base import PolicyFn
 from merton.markets.consumption import ConsumptionProblem
-from merton.sweeps import collect_results, summarize
+from merton.markets.kim_omberg import KimOmbergProblem
+from merton.sweeps import collect_results, grid_keys, summarize
 from merton.tasks import Task, build_task
 from merton.utils.config import ExperimentConfig
 
@@ -43,12 +49,14 @@ SURFACE_LOG_WEALTH = np.linspace(-0.5, 0.5, 11)
 CURVE_METRICS = ("welfare_loss_bps", "policy_rmse", "action_0")
 PROFILE_PATHS = 2**12
 PROFILE_SEED = 12345
+HEDGING_SD = np.linspace(-2.0, 2.0, 9)  # Sharpe ratios probed, in stationary standard deviations
+HEDGING_DATES = 21  # at most this many decision dates per run
 
 
 def sweep_group_keys(raw: dict) -> list[str]:
     """The configuration keys that distinguish groups of seeds in a sweep."""
     grid = (raw.get("sweep") or {}).get("grid") or {}
-    return list(grid) or ["agent.algo"]
+    return grid_keys(grid) or ["agent.algo"]
 
 
 def load_run_config(run_dir: str | Path) -> ExperimentConfig:
@@ -177,14 +185,11 @@ def collect_surfaces(
         cfg = load_run_config(run_dir)
         task = build_task(cfg.task)
         policy = load_policy(run_dir)
-        taus = torch.as_tensor(task.decision_taus, dtype=torch.float32)
-        log_w = torch.as_tensor(np.asarray(log_wealths), dtype=torch.float32)
-        tt, ww = torch.meshgrid(taus, log_w, indexing="ij")
-        obs = torch.stack([tt.reshape(-1), ww.reshape(-1)], dim=-1)
+        obs, _ = tau_wealth_grid(task.decision_taus, log_wealths, extra=task.probe_state)
         actions = policy.act(obs).numpy()
         optimal = task.optimal_fn(obs).numpy()
         for k in range(actions.shape[1]):
-            for i, (tau, lw) in enumerate(obs.numpy()):
+            for i, (tau, lw) in enumerate(obs[:, :2].numpy()):
                 rows.append(
                     {
                         **{column: config.get(column) for column in by},
@@ -385,6 +390,126 @@ def collect_corrected_losses(sweep_dir: str | Path, by: Sequence[str]) -> pd.Dat
     return pd.DataFrame(out)
 
 
+def hedging_dates(n_steps: int, max_dates: int = HEDGING_DATES) -> np.ndarray:
+    """Evenly spaced decision dates (step indices), always with the first and the last."""
+    stride = max(1, math.ceil((n_steps - 1) / max(1, max_dates - 1)))
+    steps = list(range(0, n_steps, stride))
+    if steps[-1] != n_steps - 1:
+        steps.append(n_steps - 1)
+    return np.asarray(steps)
+
+
+@torch.no_grad()
+def collect_hedging(
+    sweep_dir: str | Path, by: Sequence[str], sd_grid: Sequence[float] = HEDGING_SD
+) -> pd.DataFrame:
+    """Learned vs optimal weight over (date, Sharpe ratio) on predictable-returns tasks.
+
+    Every policy is evaluated at log W = 0 on :func:`hedging_dates` and at the Sharpe
+    ratios X_bar + z s, s the stationary standard deviation of X. The learned weight is
+    clipped to the leverage limit, as the environment does. Per configuration: IQM and
+    95% CI over seeds of the learned weight and of the learned hedging demand (learned
+    minus myopic weight), next to the exact discrete-time optimum (``optimal``), the
+    one-period optimum (``myopic``), and Kim and Omberg's continuous-time optimum and
+    myopic demand X / (gamma sigma) (``continuous``, ``continuous_myopic``).
+    """
+    from merton.benchmarks import kim_omberg as ko
+
+    rows = []
+    for final_path in sorted(Path(sweep_dir).glob("*/final.json")):
+        run_dir = final_path.parent
+        cfg = load_run_config(run_dir)
+        problem = build_task(cfg.task).problem
+        if not isinstance(problem, KimOmbergProblem):
+            continue
+        config = _flat_config(run_dir)
+        market, n = problem.market, problem.n_steps
+        steps, z = np.meshgrid(hedging_dates(n), np.asarray(sd_grid, np.float64), indexing="ij")
+        steps, z = steps.ravel(), z.ravel()
+        x = market.sharpe_mean + market.stationary_sd * z
+        taus = 1.0 - steps / n
+        obs = torch.as_tensor(np.column_stack([taus, np.zeros_like(x), x]), dtype=torch.float32)
+        limit = cfg.task.max_leverage
+        learned = load_policy(run_dir).act(obs)[:, 0].double().clamp(-limit, limit).numpy()
+
+        sol = ko.discrete_solution(problem)
+        intercept, slope = ko.myopic_coefficients(problem)
+        columns = {
+            "optimal": sol.intercept[steps] + sol.slope[steps] * x,
+            "myopic": intercept + slope * x,
+            "continuous": ko.continuous_policy(problem, problem.horizon * taus, x),
+            "continuous_myopic": ko.continuous_myopic_demand(problem, x),
+        }
+        for i in range(len(x)):
+            rows.append(
+                {
+                    **{column: config.get(column) for column in by},
+                    "seed": cfg.seed,
+                    "step": int(steps[i]),
+                    "time": float(steps[i] * problem.dt),
+                    "z": float(z[i]),
+                    "x": float(x[i]),
+                    "learned": float(learned[i]),
+                    **{name: float(values[i]) for name, values in columns.items()},
+                }
+            )
+    if not rows:
+        return pd.DataFrame()
+    frame = pd.DataFrame(rows)
+    keys = [*by, "step", "z"]
+    out = []
+    for key, group in frame.groupby(keys, dropna=False, sort=False):
+        first = group.iloc[0]
+        row = dict(zip(keys, key, strict=True))
+        row.update({column: first[column] for column in ("time", "x", "optimal", "myopic")})
+        row.update({column: first[column] for column in ("continuous", "continuous_myopic")})
+        point, lower, upper = _ci(group["learned"].to_numpy())
+        row.update({"learned_iqm": point, "learned_low": lower, "learned_high": upper})
+        myopic = first["myopic"]
+        row.update(
+            {
+                "hedging_iqm": point - myopic,
+                "hedging_low": lower - myopic,
+                "hedging_high": upper - myopic,
+                "n_runs": len(group),
+            }
+        )
+        out.append(row)
+    return pd.DataFrame(out)
+
+
+@torch.no_grad()
+def collect_reference_losses(sweep_dir: str | Path, by: Sequence[str]) -> pd.DataFrame:
+    """Welfare loss of every task's reference strategies, once per task configuration.
+
+    The references are evaluated with the shocks of the agents' final evaluation
+    (same number of paths and seed), so their losses pair with the agents' losses.
+    """
+    task_keys = [column for column in by if not column.startswith("agent.")]
+    seen, rows = set(), []
+    for final_path in sorted(Path(sweep_dir).glob("*/final.json")):
+        run_dir = final_path.parent
+        config = _flat_config(run_dir)
+        key = tuple(config.get(column) for column in task_keys)
+        if key in seen:
+            continue
+        seen.add(key)
+        cfg = load_run_config(run_dir)
+        task = build_task(cfg.task)
+        for name, policy_fn in task.references.items():
+            env = task.make_env(cfg.train.final_eval_paths, seed=cfg.train.eval_seed)
+            result = welfare_loss(env, policy_fn, task.optimal_fn)
+            rows.append(
+                {
+                    **dict(zip(task_keys, key, strict=True)),
+                    "reference": name,
+                    "loss_bps": result.loss_bps,
+                    "stderr_bps": result.stderr_bps,
+                }
+            )
+    return pd.DataFrame(rows)
+
+
 def export_sweep(
     raw: dict,
     sweep_dir: str | Path,
@@ -393,6 +518,7 @@ def export_sweep(
     surfaces: bool = False,
     profiles: bool = False,
     corrected: bool = False,
+    hedging: bool = False,
 ) -> dict[str, Path]:
     """Write all summary tables of a sweep; returns {table name: path}.
 
@@ -417,6 +543,9 @@ def export_sweep(
         tables["profiles"] = collect_profiles(sweep_dir, by)
     if corrected:
         tables["corrected"] = collect_corrected_losses(sweep_dir, by)
+    if hedging:
+        tables["hedging"] = collect_hedging(sweep_dir, by)
+        tables["references"] = collect_reference_losses(sweep_dir, by)
 
     paths = {}
     for table, frame in tables.items():

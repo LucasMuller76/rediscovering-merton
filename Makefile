@@ -1,4 +1,4 @@
-.PHONY: install test lint format check tune dev e1 e2 e3 e4 ablations aggregate figures reproduce
+.PHONY: install test lint format check tune dev e1 e2 e3 e4 ablations aggregate figures paper reproduce
 
 EXP := configs/experiments
 
@@ -58,5 +58,8 @@ aggregate:  ## Rebuild results/summary from the raw runs in results/runs (no tra
 
 figures:  ## Regenerate every figure from results/summary (no training)
 	uv run python scripts/make_figures.py
+
+paper:  ## Compile the paper to paper/main.pdf (needs tectonic)
+	cd paper && tectonic main.tex
 
 reproduce: dev e1 e2 e3 e4 ablations figures  ## Every reported experiment from scratch, then the figures

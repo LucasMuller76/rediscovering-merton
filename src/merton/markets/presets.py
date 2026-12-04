@@ -70,9 +70,10 @@ def factor_market(
 def predictable_returns(correlation: float = -0.93) -> KimOmbergMarket:
     """US stock market with a mean-reverting Sharpe ratio (Kim and Omberg, 1996).
 
-    Monthly estimates of Barberis (2000) from the dividend-price ratio, as reported by
-    Wachter (2002), annualized: r = 0.0036, X_bar = 0.0965, sigma = 0.0436,
-    sigma_X = 0.0404 and lambda = 0.0423 per month. That is a 4.3% risk-free rate,
+    Monthly estimates based on the dividend-price ratio (Barberis, 2000; Campbell and
+    Viceira, 1999), as reported in footnote 3 of the working-paper version of Wachter
+    (2002) (NYU Stern FIN-00-027, 2000), annualized: r = 0.0036, X_bar = 0.0965,
+    sigma = 0.0436, sigma_X = 0.0404 and lambda = 0.0423 per month. That is a 4.3% risk-free rate,
     15% volatility, a long-run Sharpe ratio of 0.33 with a stationary standard
     deviation of 0.48, and a half-life of shocks of 1.4 years. Barberis estimates a
     correlation of -0.93 between stock returns and Sharpe-ratio shocks.

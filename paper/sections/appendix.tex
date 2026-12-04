@@ -1,0 +1,218 @@
+\section{Derivations}
+\label{app:derivations}
+
+Throughout, $\gamma \neq 1$ unless stated otherwise; the log-utility cases follow the same steps with additive instead of multiplicative value functions.
+
+\subsection{Exact wealth dynamics}
+With weights $\pi$ held constant over $[t_k, t_{k+1})$ and continuous rebalancing, wealth after consumption satisfies $dW_t/W_t = (r + \pi\T e)\,dt + \pi\T L\, dB_t$ within the period. By It\^o's formula $d\log W_t = (r + \pi\T e - \tfrac12\pi\T\Sigma\pi)\,dt + \pi\T L\,dB_t$, which integrates exactly to \eqref{eq:wealth} with $z_{k+1} = (B_{t_{k+1}} - B_{t_k})/\sqrt{\dt}$; consumption $c_k W_k \dt$ paid at $t_k$ multiplies wealth by $1 - c_k\dt$. In P4 the drift $\sigma X_t$ varies within the period, and $\log W_{k+1} - \log W_k = (r - \tfrac12\pi^2\sigma^2)\dt + \pi\sigma\bigl(\int_{t_k}^{t_{k+1}} X_t\,dt + Z^S_{t_{k+1}} - Z^S_{t_k}\bigr)$. Given $X_{t_k}$, the integral, the Brownian increment and $X_{t_{k+1}}$ are jointly Gaussian, with means affine in $X_{t_k}$ and a covariance that does not depend on it; the simulator draws them exactly.
+
+\subsection{P1 and P2}
+\label{app:merton}
+Let $g(\pi) = \pi\T e - \tfrac{\gamma}{2}\pi\T\Sigma\pi$, the certainty-equivalent excess return per year of a constant portfolio. Completing the square,
+\[
+g(\pi) = \frac{\theta^2}{2\gamma} - \frac{\gamma}{2}(\pi - \pistar)\T\Sigma(\pi - \pistar), \qquad \pistar = \frac{1}{\gamma}\Sigma^{-1}e, \qquad \theta^2 = e\T\Sigma^{-1}e .
+\]
+By \eqref{eq:wealth}, the period's gross return $R$ satisfies $\E[R^{1-\gamma} \mid \pi] = \exp\bigl((1-\gamma)(r + g(\pi))\dt\bigr)$. Suppose $V_{k+1}(W) = A_{k+1}U(W)$ with $A_{k+1} > 0$, as holds at $k + 1 = N$ with $A_N = 1$. Then $\E[V_{k+1}(W R) \mid \pi] = A_{k+1}U(W)\,\E[R^{1-\gamma} \mid \pi]$, and since $U(W)$ and $1 - \gamma$ have the same sign, the expectation is maximized by maximizing $g$, at $\pistar$, whatever $W$. Hence $V_k(W) = A_{k+1}e^{(1-\gamma)(r + g(\pistar))\dt}\,U(W)$ and, by induction, $\pistar$ is optimal at every date and wealth level. For a constant policy $\pi$, $\log W_N$ is Gaussian with mean $\log W_0 + (r + \pi\T e - \tfrac12\pi\T\Sigma\pi)T$ and variance $\pi\T\Sigma\pi\,T$, so $\log\mathrm{CE}(\pi) = \log W_0 + (r + g(\pi))T$, and the loss per year is $g(\pistar) - g(\pi)$, which is \eqref{eq:quadratic-loss}.
+
+\subsection{P3}
+\label{app:consumption}
+Suppose $V_{k+1}(W) = e^{-\rho t_{k+1}} h_{k+1}^{\gamma}\, U(W)$, as holds at $N$ with $h_N = \varepsilon^{1/\gamma}$. Consuming $cW\dt$ and investing the rest at $\pistar$ (optimal by the argument above, since the continuation value is again proportional to $U$),
+\[
+V_k(W) = e^{-\rho t_k} U(W) \max_{c}\Bigl\{ c^{1-\gamma}\dt + \bigl(e^{-a\dt} h_{k+1}\bigr)^{\gamma}(1 - c\dt)^{1-\gamma} \Bigr\},
+\]
+where we used $e^{-\rho\dt}\,\E[R^{1-\gamma}] = e^{-\rho\dt + (1-\gamma)(r + \theta^2/(2\gamma))\dt} = e^{-a\gamma\dt}$. The first-order condition $c^{-\gamma} = (e^{-a\dt}h_{k+1})^{\gamma}(1 - c\dt)^{-\gamma}$ gives $c/(1 - c\dt) = 1/(e^{-a\dt}h_{k+1})$, that is $c = 1/h_k$ with $h_k = \dt + e^{-a\dt}h_{k+1}$. Substituting, $1 - c\dt = e^{-a\dt}h_{k+1}/h_k$ and the bracket equals $h_k^{\gamma - 1}(\dt + e^{-a\dt}h_{k+1}) = h_k^{\gamma}$, which completes the induction and proves \eqref{eq:consumption}.
+
+\subsection{P4}
+\label{app:kim-omberg}
+In continuous time, with $\delta = (1 - \gamma)/\gamma$ and $J(W, X, \tau) = U(W)\exp\bigl(a(\tau) + b(\tau)X + c(\tau)X^2/2\bigr)$, the coefficients in \eqref{eq:kim-omberg} solve
+\begin{align*}
+c' &= \delta(1 + \varrho\sigma_X c)^2 - 2\kappa c + \sigma_X^2 c^2, \\
+b' &= \delta\varrho\sigma_X(1 + \varrho\sigma_X c)\,b + \kappa\bar X c - \kappa b + \sigma_X^2 bc, \\
+a' &= (1 - \gamma)r + \tfrac12\delta\varrho^2\sigma_X^2 b^2 + \kappa\bar X b + \tfrac12\sigma_X^2(b^2 + c),
+\end{align*}
+with $a(0) = b(0) = c(0) = 0$ \citep{kim1996,wachter2002}; we solve them numerically. In discrete time, suppose $V_{k+1}(W, x) = U(W) f_{k+1}(x)$ with $f_{k+1}(x) = \exp(A_{k+1} + B_{k+1}x + C_{k+1}x^2/2)$. Given $X_k = x$ and the weight $\pi$, the exponent of $R^{1-\gamma} f_{k+1}(X_{k+1})$ is a quadratic function of a Gaussian vector whose mean is affine in $x$, with coefficients that are polynomial in $\pi$, so its conditional expectation is $\exp(q_k(x, \pi))$ for a quadratic polynomial $q_k$ in $(x, \pi)$, provided the Gaussian integral is finite. Its coefficient on $\pi^2$ does not depend on $x$, so the optimal weight $\pistar_k(x)$ is affine in $x$ and $f_k(x) = \max_\pi \exp(q_k(x, \pi))$ is again exponential-quadratic, which gives $(A_k, B_k, C_k)$ in closed form from $(A_{k+1}, B_{k+1}, C_{k+1})$.
+
+\section{Proofs of the propositions}
+\label{app:proofs}
+
+\paragraph{Gaussian averaging.}
+For a symmetric matrix $Q$ and $\xi \sim \mathcal{N}(0, S)$ with $I - 2S^{1/2}QS^{1/2}$ positive definite,
+\begin{equation}
+\label{eq:gaussian-average}
+\E\bigl[\exp\bigl((d + \xi)\T Q (d + \xi)\bigr)\bigr] = \det(I - 2QS)^{-1/2}\exp\bigl(d\T M d\bigr),
+\qquad M = (I - 2QS)^{-1}Q ,
+\end{equation}
+and $M$ is positive (negative) semidefinite when $Q$ is. As a function of $d$, the average is therefore extremal at $d = 0$, with the same orientation as $\exp(d\T Q d)$. Otherwise the average is infinite.
+
+\paragraph{\Cref{prop:terminal}.}
+Under a policy with mean $\mu$ and noise $\xi_k \sim \mathcal{N}(0, S)$, $S = \operatorname{diag}(\vect{s}^2)$, the noisy problem is itself a Markov decision problem in the mean action $p$, and backward induction applies. Suppose its value at $k + 1$ is $A_{k+1}U(W)$ with $A_{k+1} > 0$. At date $k$, $\E[R^{1-\gamma} \mid \pi] = \exp\bigl((1-\gamma)(r + \theta^2/(2\gamma))\dt + (\pi - \pistar)\T Q(\pi - \pistar)\bigr)$ with $Q = \tfrac12\gamma(\gamma - 1)\dt\,\Sigma$. Averaging over $\pi = p + \xi$ with \eqref{eq:gaussian-average} and $d = p - \pistar$, the value of choosing $p$ is $A_{k+1}U(W)$ times a function of $p$ alone that is extremal at $p = \pistar$: a minimum of $\E[R^{1-\gamma}]$ for $\gamma > 1$, where $Q \succeq 0$ and $U < 0$, and a maximum for $\gamma < 1$. So the best response is $\pistar$ whatever $W$, and the value at $k$ is again proportional to $U(W)$. For $\gamma = 1$, $\E[\log R] = (r + p\T e - \tfrac12 p\T\Sigma p - \tfrac12\operatorname{tr}(\Sigma S))\dt$ is maximized at $p = \Sigma^{-1}e$. Expected utility is finite exactly when the condition of \eqref{eq:gaussian-average} holds at every date.
+
+\paragraph{\Cref{prop:kim-omberg}.}
+By \cref{app:kim-omberg}, $q_k(x, \pi) = q^0_k(x) + \eta_k(\pi - \pistar_k(x))^2$ with $\eta_k$ independent of $x$. Averaging over $\pi = p + \xi$, $\xi \sim \mathcal{N}(0, s^2)$, \eqref{eq:gaussian-average} gives
+\[
+\E_\xi\bigl[e^{q_k(x, p + \xi)}\bigr] = (1 - 2\eta_k s^2)^{-1/2} \exp\Bigl(q^0_k(x) + \frac{\eta_k\,(p - \pistar_k(x))^2}{1 - 2\eta_k s^2}\Bigr),
+\]
+extremal at $p = \pistar_k(x)$ with the same orientation as without noise. At the extremum it equals $(1 - 2\eta_k s^2)^{-1/2} f_k(x)$: the value of the noisy policy has the same $B_k$ and $C_k$ as the optimal value, and $A_k$ shifted by $-\tfrac12\log(1 - 2\eta_k s^2)$. The continuation value at $k - 1$ therefore differs from the optimal one by a constant factor, which changes neither $\eta_{k-1}$ nor $\pistar_{k-1}$, and the claim follows by induction.
+
+\paragraph{\Cref{prop:consumption}.}
+The portfolio and consumption noises are independent of each other and of the market, so given a continuation value $A_{k+1}U(W)$, the value of the date-$k$ mean action $(p, m)$ is $U(W)$ times the bracket of \eqref{eq:noisy-value} with $\E[R_k^{1-\gamma}]$ evaluated at $\pi_k \sim \mathcal{N}(p, s_\pi^2)$. The bracket does not depend on $W$, so the best response depends on the date only, and its portfolio part is the problem of \cref{prop:terminal}: $p = \pistar$. For one asset, with $\alpha = (1 - \gamma)e\dt$ and $\beta = -\tfrac12(1 - \gamma)\gamma\sigma^2\dt$, so that $\E[R^{1-\gamma} \mid \pi] = \exp\bigl((1-\gamma)r\dt + \alpha\pi + \beta\pi^2\bigr)$,
+\[
+\E\bigl[R^{1-\gamma}\bigr] = \nu^{-1/2}\exp\Bigl((1-\gamma)r\dt + \frac{(\alpha s_\pi^2 + p)^2/\nu - p^2}{2 s_\pi^2}\Bigr), \qquad \nu = 1 - 2\beta s_\pi^2 .
+\]
+The consumption expectations in \eqref{eq:noisy-value} are integrals over the clipped normal distribution of $u_k$, which we compute on a grid of 6,001 points over $\pm 12$ standard deviations. With log utility, $V^{\vect{s}}_k(W) = H_k\log W + K_k$ with $H_k = \sum_{j \ge k} e^{-\rho t_j}\dt + \varepsilon e^{-\rho T}$, which does not depend on the noise, and the date-$k$ consumption maximizes $e^{-\rho t_k}\dt\,\E[\log c_k] + H_{k+1}\E[\log(1 - c_k\dt)]$. The exact values agree with Monte Carlo simulations of the noisy policies to within four standard errors in our tests.
+
+\paragraph{The Jensen effect \eqref{eq:jensen}.}
+Let $c_m = e^{m}/T$ be the median consumption rate and hold $D = A_{k+1}\E[R_k^{1-\gamma}]$ fixed. With $\E[c^{1-\gamma}] = c_m^{1-\gamma}e^{(1-\gamma)^2 s_u^2/2}$, $\E[c] = c_m e^{s_u^2/2}$ and $(1 - c\dt)^{1-\gamma} \approx 1 - (1-\gamma)c\dt$, the bracket of \eqref{eq:noisy-value} is, up to terms that do not depend on $m$,
+\[
+e^{-\rho t_k}\dt\, c_m^{1-\gamma} e^{(1-\gamma)^2 s_u^2/2} - (1-\gamma)\,D\,\dt\, c_m e^{s_u^2/2}.
+\]
+Setting its derivative with respect to $\log c_m$ to zero gives
+\[
+c_m^{-\gamma} = e^{\rho t_k} D\, e^{s_u^2/2 - (1-\gamma)^2 s_u^2/2} = e^{\rho t_k} D\, e^{\gamma(2 - \gamma)s_u^2/2}.
+\]
+Without noise the same condition reads $c_{m_0}^{-\gamma} = e^{\rho t_k} D$, so $\log c_m - \log c_{m_0} = m - m_0 = (\gamma - 2)s_u^2/2$.
+
+\section{Hyperparameters and tuning}
+\label{app:hyperparameters}
+
+\begin{table}[h]
+\centering
+\caption{Frozen hyperparameters, selected on the development task and used in every experiment except where an ablation changes one of them.}
+\label{tab:hyperparameters}
+\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+ & REINFORCE & A2C & PPO & Pathwise \\
+\midrule
+Network (mean and critic) & \multicolumn{4}{c}{MLP, 2 hidden layers of 64 tanh units, orthogonal initialization} \\
+Observation normalization & \multicolumn{4}{c}{running mean and standard deviation} \\
+Optimizer & \multicolumn{4}{c}{Adam, $\epsilon = 10^{-5}$, learning rate annealed linearly to 0} \\
+Learning rate & $10^{-3}$ & $10^{-3}$ & $10^{-4}$ & $3 \times 10^{-2}$ \\
+Gradient-norm clipping & \multicolumn{4}{c}{0.5} \\
+Batch & \multicolumn{4}{c}{4,096 episodes per iteration} \\
+Iterations & \multicolumn{4}{c}{500 (2,000 in A3)} \\
+Initial standard deviation & 1.0 & 1.0 & 1.0 & -- \\
+Standard deviation & learned & learned & fixed & -- \\
+Minimum standard deviation & 0.01 & 0.01 & 0.01 & -- \\
+Advantage & return $-\,V$ & GAE, $\lambda = 1$ & GAE, $\lambda = 0.95$ & -- \\
+Advantage standardization & yes & yes & yes & -- \\
+Value-loss coefficient & 0.5 & 0.5 & 0.5 & -- \\
+Entropy coefficient & 0 & 0 & 0 & -- \\
+Discount & 1 & 1 & 1 & -- \\
+Epochs $\times$ minibatches & 1 $\times$ 1 & 1 $\times$ 1 & 5 $\times$ 8 & 1 $\times$ 1 \\
+Clip range & -- & -- & 0.2 & -- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[h]
+\centering
+\caption{Hyperparameter search on the development task (seeds 100--102; 79 configurations, 237 runs). Selected values in bold; the last column is the IQM welfare loss (bps per year) of the selected configuration on the tuning seeds. For REINFORCE and A2C the three best configurations of round 2 were within 0.01\,bps of each other; PPO did best with the largest fixed noise.}
+\label{tab:tuning}
+\small
+\begin{tabular}{@{}l p{0.37\linewidth} p{0.37\linewidth} r@{}}
+\toprule
+Agent & Round 1 & Round 2 & Loss \\
+\midrule
+REINFORCE & lr $\in \{3 \cdot 10^{-4}, \mathbf{10^{-3}}, 3 \cdot 10^{-3}, 10^{-2}\}$; std $\in \{0.1, 0.3\}$ & lr $\in \{3 \cdot 10^{-4}, \mathbf{10^{-3}}\}$; std $\in \{0.3, 0.5, \mathbf{1}\}$, \textbf{learned} or fixed & 0.32 \\
+A2C & as REINFORCE; $\lambda \in \{0.95, \mathbf{1}\}$ & as REINFORCE, with $\lambda = 1$ & 0.32 \\
+PPO & lr $\in \{\mathbf{10^{-4}}, 3 \cdot 10^{-4}, 10^{-3}\}$; epochs $\in \{\mathbf{5}, 10\}$; std $\in \{0.1, 0.3\}$ & lr $\in \{3 \cdot 10^{-5}, \mathbf{10^{-4}}\}$; std $\in \{0.3, 0.5, \mathbf{1}\}$, learned or \textbf{fixed} & 0.10 \\
+Pathwise & lr $\in \{3 \cdot 10^{-4}, 10^{-3}, 3 \cdot 10^{-3}, 10^{-2}\}$ & lr $\in \{10^{-2}, \mathbf{3 \cdot 10^{-2}}, 10^{-1}\}$ & 0.02 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\FloatBarrier
+\section{Additional figures}
+\label{app:figures}
+
+\begin{figure}[h]
+\centering
+\includegraphics{e1_parity}
+\caption{One risky asset (E1): learned minus optimal risky share against $\pistar$, over the risk-aversion sweep and the grid of market parameters (IQM and 95\% CI over seeds).}
+\label{fig:e1-parity}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics{e1_policy_surfaces}
+\caption{One risky asset (E1, $\gamma = 2$): learned minus optimal risky share over decision months and log wealth, averaged over seeds. The outlined band holds 95\% of the wealth paths of the optimal investor; outside it the networks extrapolate to states they rarely visit.}
+\label{fig:e1-surfaces}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics{e1_learning_curves}
+\caption{Learning curves on the development task (E1, $\gamma = 2$): welfare loss and learned risky share against simulated episodes (IQM, 95\% CI bands).}
+\label{fig:e1-curves}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics{e2_dimension}
+\caption{Several risky assets (E2): welfare loss and root-mean-square distance to the Merton portfolio as the number of assets in the one-factor market grows.}
+\label{fig:e2-dimension}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics{e3_summary}
+\caption{Consumption (E3): learned risky share and welfare loss for each discount rate. Filled markers: the policies as trained (mean action). Open markers: the same policies evaluated with the mean-corrected consumption $u + s_u^2/2$ (see the remark after \cref{prop:consumption}).}
+\label{fig:e3-summary}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics{e3_learning_curves}
+\caption{Consumption (E3, $\gamma = 5$, $\rho = 2\%$): welfare loss and learned risky share during training. The model-free losses rise above that of the initial policy and stay there.}
+\label{fig:e3-curves}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics{e4_hedging_profiles}
+\caption{Predictable returns (E4, $\varrho = -0.93$): hedging demand at the long-run Sharpe ratio over the investment period, for each horizon. The optimal hedging demand vanishes at the last decision date; the learned one does not.}
+\label{fig:e4-profiles}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics{e4_policy_slices}
+\caption{Predictable returns (E4, $\varrho = -0.93$): learned risky weight against the Sharpe ratio at the first decision date, with the optimal and the myopic weight. The evaluated Sharpe ratios span two stationary standard deviations around $\bar X$. Lines are IQMs over seeds, with 95\% confidence bands.}
+\label{fig:e4-slices}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics{e4_deviation_surfaces}
+\caption{Predictable returns (E4, $\varrho = -0.93$, $T = 20$): learned minus optimal risky weight over the investment period and the Sharpe ratio, in stationary standard deviations from $\bar X$ (IQM over seeds). About 95\% of the visited states lie within two standard deviations.}
+\label{fig:e4-surfaces}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics{e4_welfare}
+\caption{Predictable returns (E4): welfare loss against the horizon for each correlation, with the myopic investor (who times the market but does not hedge) and the unconditional investor (who holds the myopic weight at $\bar X$ and ignores predictability).}
+\label{fig:e4-welfare}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics{e5_learning_curves}
+\caption{Sample efficiency (E5): welfare loss against simulated episodes on one task per problem (IQM, 95\% CI bands): (a) E1, $\gamma = 2$; (b) E2, ten assets; (c) E3, $\gamma = 2$, $\rho = 2\%$; (d) E4, $T = 10$, $\varrho = -0.93$.}
+\label{fig:e5-curves}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics{a2_gae_lambda}
+\caption{Ablation A2: A2C's welfare loss against its GAE $\lambda$, with the losses of REINFORCE and PPO on the same task as horizontal lines. (a) Consumption, $\gamma = 2$, $\rho = 2\%$; hollow markers show the part due to the exploration noise. (b) Predictable returns, $T = 10$, $\varrho = -0.93$.}
+\label{fig:a2}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics{a3_training_budget}
+\caption{Ablation A3: learning curves with the standard budget (dashed, 500 iterations) and four times as many iterations (solid). Each run anneals its learning rate over its own length, so the curves differ from the start.}
+\label{fig:a3}
+\end{figure}

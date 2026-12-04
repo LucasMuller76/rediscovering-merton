@@ -1,0 +1,15 @@
+\FloatBarrier
+\section{Limitations and future work}
+\label{sec:limitations}
+
+\paragraph{Hyperparameter transfer.}
+The hyperparameters were tuned once, on a task where exploration noise is harmless, and frozen. This was deliberate, and it is how the consumption failure came to light, but the losses in E3 describe that protocol as much as the algorithms: A1 shows that the same algorithms with a smaller initial noise lose 3--15\,bps per year. Tuning on a task that rewards small noise, or on several tasks, would change the picture, and would not by itself reveal why. More generally, a protocol that tunes on one task inherits that task's blind spots.
+
+\paragraph{Deterministic evaluation.}
+We evaluate the mean action, as is standard in deep RL. The best-response view of \cref{sec:theory} suggests alternatives that we did not test: annealing the noise to zero during training, evaluating the stochastic policy itself, correcting the mean action by the exact best-response shift, or adopting entropy-regularized formulations in which the relation between the learned distribution and the classical optimum is part of the theory \citep{wang2020jmlr,dai2026}. Our propositions cover Gaussian noise that is independent across dates and of the state, with the clipping of risky weights ignored.
+
+\paragraph{The market model.}
+All four problems are frictionless Gaussian models with CRRA preferences, which is what makes their optima exact. We leave out transaction costs, under which the optimal policy has a no-trade region and depends on the current holdings; portfolio constraints beyond leverage bounds; more general incomplete markets; and other preferences. The agents also learn from an unlimited number of episodes simulated from the true model, with the predictor $X$ observed without error. On real data they would see one history, estimated parameters and a latent state, so estimation risk \citep{barberis2000} would dominate the errors we measure. Extending the benchmarks in these directions, where exact or near-exact solutions remain available, would make them more useful.
+
+\paragraph{Scope of the comparison.}
+We test one network architecture, one sample budget per experiment and three on-policy algorithms with a state-independent exploration noise. Off-policy and deterministic-policy methods, which do not explore through the evaluated policy in the same way, are natural next candidates. The learning curves are evaluated on $2^{14}$ paths with shocks shared across iterations, so they carry a common offset of up to three standard errors in the longest predictable-returns task; our conclusions rest on the final evaluations with $2^{17}$ paths.

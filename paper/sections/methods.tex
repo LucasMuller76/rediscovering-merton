@@ -1,0 +1,26 @@
+\section{Agents}
+\label{sec:methods}
+
+All agents are written from scratch in PyTorch \citep{paszke2019} and share one policy architecture, one training budget and, as far as their algorithms allow, one set of hyperparameters (\cref{tab:hyperparameters} in \cref{app:hyperparameters}).
+
+\paragraph{Policy.}
+The policy is a diagonal Gaussian, $a \sim \mathcal{N}(\mu_\theta(s), \operatorname{diag}(\vect{s}^2))$, whose mean is a multilayer perceptron with two hidden layers of 64 tanh units, applied to the observation normalized by running statistics. The action is the vector of risky weights, followed in P3 by the consumption action $u$. The standard deviation $\vect{s}$ does not depend on the state, and has a floor of 0.01. Weights are initialized orthogonally, with the output layer scaled by 0.01, so the initial mean action is close to zero: every agent starts fully invested in the risk-free asset (and consuming $1/T$ per year in P3) and has to discover that holding risky assets pays. The environment clips the actions; log-probabilities are those of the unclipped samples. After training, the policy is evaluated, as is standard, through its mean action $\mu_\theta(s)$, a deterministic policy.
+
+\paragraph{Algorithms.}
+All three model-free algorithms use undiscounted returns (the problems have finite horizons and their own discounting) and a critic, an MLP of the same shape that predicts returns normalized by running statistics, trained with a squared-error loss.
+\begin{itemize}
+\item \textbf{REINFORCE} \citep{williams1992} uses the return-to-go minus the critic's value as the advantage, standardized within each batch, and learns $\log\vect{s}$.
+\item \textbf{A2C} \citep{mnih2016}, in its synchronous form, estimates advantages by generalized advantage estimation (GAE) \citep{schulman2016} and also learns $\log\vect{s}$. Tuning selected $\lambda = 1$, for which the GAE advantage is the return-to-go minus the value, exactly as in REINFORCE. The two implementations then differ only in when the running statistics of the value targets are updated, and their results agree to two or three significant digits throughout; we report both to make this visible. Ablation A2 varies $\lambda$.
+\item \textbf{PPO} \citep{schulman2017} maximizes the clipped surrogate objective (clip range 0.2) for 5 epochs of 8 minibatches per batch, with GAE ($\lambda = 0.95$) and a \emph{fixed} standard deviation, which tuning preferred to a learned one.
+\end{itemize}
+
+\paragraph{Pathwise reference.}
+Because the simulators are differentiable, expected utility can be maximized directly by backpropagating through simulated episodes, $\nabla_\theta J = \E\bigl[\nabla_\theta \sum_k r_k(\theta, z)\bigr]$, with the market shocks $z$ as the only randomness \citep{han2016,buehler2019,mohamed2020}. This trains the deterministic mean network itself, with no exploration noise. It requires the market model, so it is not reinforcement learning; it serves as a reference that shares the network, the optimizer and the number of simulated episodes of the RL agents, and so separates their error into a part due to function approximation and optimization, which the reference shares, and a part due to model-free gradient estimation, which it does not.
+
+\paragraph{Training.}
+Every agent is trained with Adam \citep{kingma2015} ($\epsilon = 10^{-5}$), a learning rate annealed linearly to zero, gradient norms clipped at 0.5, and batches of 4,096 episodes simulated in parallel. Each run lasts 500 iterations, about 2.05 million episodes. Each run is a single CPU process with one thread.
+
+\paragraph{Tuning protocol.}
+Hyperparameters were tuned once, on the development task only (P1, $\gamma = 2$, monthly decisions over one year), with seeds 100--102, which are never reported. A first round searched the learning rate and the initial standard deviation (in $\{0.1, 0.3\}$), together with $\lambda \in \{0.95, 1\}$ for A2C and the number of epochs for PPO. Since the best values lay at the edges of that grid, a second round extended the initial standard deviation to $\{0.3, 0.5, 1\}$ and compared learned and fixed standard deviations (\cref{tab:tuning}). The selected values were then frozen for every experiment; 1.0 was the largest initial standard deviation considered, because with weights clipped at 5 larger noise mostly samples clipped actions. Re-run on the reporting seeds 0--9, all four agents pass the acceptance criterion we set in advance, a risky share within 0.03 of $\pistar = 0.75$ and a welfare loss below 5\,bps per year: the losses are 0.03\,bps (pathwise), 0.13 (PPO) and 0.18 (A2C and REINFORCE).
+
+On the development task the exploration noise is nearly free: by \cref{prop:terminal} below, it does not shift the policy that policy gradient converges to. This is why tuning could favour a large initial noise, and, as \cref{sec:results} shows, it is the one choice that did not transfer.

@@ -1,0 +1,140 @@
+\section{Results}
+\label{sec:results}
+
+All numbers are IQMs over 10 seeds; figures show 95\% stratified-bootstrap confidence intervals. Since A2C with the tuned $\lambda = 1$ coincides with REINFORCE (\cref{sec:methods}), we often report the two together.
+
+\subsection{One risky asset (E1)}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics{e1_gamma_sweep}
+\caption{One risky asset (E1). (a) Learned risky share against Merton's fraction across relative risk aversion. (b) Welfare loss, log scale. Markers are IQMs over 10 seeds with 95\% confidence intervals; the four algorithms are offset sideways at each $\gamma$.}
+\label{fig:e1}
+\end{figure}
+
+All three model-free algorithms recover Merton's fraction across risk aversions (\cref{fig:e1}) and across the $3 \times 3$ grid of expected returns and volatilities: the learned share is within 1.2\% of $\pistar$ for REINFORCE and A2C and within 1.9\% for PPO, at welfare losses of 0.04--0.75\,bps per year. The pathwise reference is within 0.3\% and loses at most 0.05\,bps. The quadratic loss \eqref{eq:quadratic-loss} explains the pattern across $\gamma$. For REINFORCE at $\gamma = 1$, a root-mean-square policy error of 0.059 over the visited states and $\sigma = 20\%$ give $\tfrac{\gamma}{2}\sigma^2 \cdot 0.059^2 = 0.70$\,bps, the measured loss. As $\gamma$ grows the policy errors shrink, and with them the losses, except for PPO, whose loss rises again at $\gamma = 8$ (0.27\,bps). The learned policies are flat in time and wealth, as the optimum is, over the states the optimal investor visits; they deviate only in regions of the state space that the training episodes rarely reach (\cref{fig:e1-surfaces} in \cref{app:figures}).
+
+\subsection{Several risky assets (E2)}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics{e2_weights}
+\caption{Several risky assets (E2). Learned weights against the Merton portfolio (black segments). (a) Two assets with correlation 0.9 and positive risk premia; the optimum shorts the second. (b) One-factor market with ten assets.}
+\label{fig:e2}
+\end{figure}
+
+In the correlated pair (\cref{fig:e2}a), every agent learns to short the second asset even though its risk premium is positive: REINFORCE and A2C hold $(1.52, -0.84)$ and PPO $(1.63, -0.95)$, against the optimal $(1.58, -0.92)$, for losses of 1.8 and 0.9\,bps per year. In the one-factor markets the model-free losses grow with the number of assets, from 0.4--0.5\,bps with two assets to 1.1--1.3 with five and 8.5--11 with ten, while the pathwise reference stays below 0.2\,bps (\cref{fig:e2-dimension}). With ten assets the agents capture the sign and rough size of each weight but shrink the largest ones: the optimal weight of 0.46 on the second asset is learned as 0.24 by REINFORCE and A2C and 0.33 by PPO (\cref{fig:e2}b). Their learning curves have not flattened after two million episodes, and ablation A3 (\cref{sec:ablations}) shows that most of this error is a matter of samples.
+
+\subsection{Consumption and investment (E3)}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics{e3_consumption_profiles}
+\caption{Consumption (E3). Optimal and learned consumption rates (percent of wealth per year, log scale) over the ten-year horizon, for each risk aversion $\gamma$ and time preference rate $\rho$. The learned rates are those of the evaluated deterministic policies, at the states visited by the optimal investor. REINFORCE and A2C overlap; the pathwise reference overlaps the optimum.}
+\label{fig:e3}
+\end{figure}
+
+\begin{table}[tbp]
+\centering
+\caption{Consumption (E3, $\rho = 2\%$): welfare loss (bps per year) and its split \eqref{eq:decomposition} into the loss of the exact best response to each agent's final exploration noise and a residual, with the consumption rate at the start of the horizon (learned and best response, as fractions of the optimal rate) and the learned risky share. IQMs over 10 seeds, so the parts need not add up exactly. A2C coincides with REINFORCE; results at $\rho = 8\%$ are similar.}
+\label{tab:e3}
+\small
+\begin{tabular}{@{}cl rrr rr r@{}}
+\toprule
+ & & \multicolumn{3}{c}{Welfare loss} & \multicolumn{2}{c}{Consumption $c_0/c_0^*$} & \\
+\cmidrule(lr){3-5}\cmidrule(lr){6-7}
+$\gamma$ & Agent & Total & Exploration & Residual & Learned & Best resp. & $\pi$ ($\pistar$) \\
+\midrule
+\multirow{3}{*}{1} & REINFORCE & 59.8 & 48.7 & 11.3 & 0.69 & 0.72 & 1.49 (1.50) \\
+ & PPO & 111.3 & 108.4 & 3.0 & 0.59 & 0.58 & 1.50 \\
+ & Pathwise & 0.0 & -- & -- & 1.00 & -- & 1.50 \\
+\midrule
+\multirow{3}{*}{2} & REINFORCE & 109.0 & 94.6 & 14.5 & 0.69 & 0.68 & 0.74 (0.75) \\
+ & PPO & 213.7 & 214.3 & $-0.6$ & 0.52 & 0.53 & 0.75 \\
+ & Pathwise & 0.0 & -- & -- & 1.00 & -- & 0.75 \\
+\midrule
+\multirow{3}{*}{5} & REINFORCE & 647.6 & 444.5 & 214.3 & 0.37 & 0.46 & 0.13 (0.30) \\
+ & PPO & 779.7 & 680.2 & 99.4 & 0.33 & 0.34 & 0.28 \\
+ & Pathwise & 0.3 & -- & -- & 1.00 & -- & 0.30 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The consumption problem is where the frozen agents fail (\cref{fig:e3,tab:e3}). For $\gamma \le 2$ they learn the Merton share to within 1.5\% and the rising shape of the consumption path, but they consume too little: about 70\% of the optimal rate for REINFORCE and A2C and 50--60\% for PPO, for losses of 60--220\,bps per year. At $\gamma = 5$ they consume a third to a half of the optimal rate, lose 640--780\,bps per year, and REINFORCE and A2C also end with less than half of the optimal risky share. Training makes them worse than the initial policy, which holds no stock and consumes a constant 10\% of wealth per year, close to the optimal initial rate, and loses 520\,bps: the losses rise to 710--920\,bps within the first hundred iterations and end at 650--780 (\cref{fig:e3-curves}). The pathwise reference loses at most 0.4\,bps in every configuration.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics{e3_exploration_bias}
+\caption{The learned consumption follows the best response to the exploration noise (E3, $\gamma = 2$, $\rho = 2\%$). Solid: the evaluated mean action and the optimum. Dotted: the exact best response to each agent's final noise $s$ (\cref{prop:consumption}). Dashed: the average consumption of the stochastic policy that was trained, $e^{s_u^2/2}$ times the mean action's.}
+\label{fig:exploration-bias}
+\end{figure}
+
+\Cref{sec:theory} explains this failure. The learned consumption path lies on the exact best response to the agent's own noise over most of the horizon (\cref{fig:exploration-bias}), and the loss of that best response accounts for 81--100\% of the total loss at $\gamma \le 2$ and for 69\% (REINFORCE) and 87\% (PPO) at $\gamma = 5$ (\cref{tab:e3}). PPO, whose noise stays at 1, loses more than REINFORCE and A2C, whose noise falls to about 0.8, and its residual is close to zero: PPO solves its own problem almost exactly, and that problem is the wrong one. The residuals are at most 15\,bps at $\gamma \le 2$; the learned consumption leaves the best response mainly in the last two years, where the best response rises steeply and the networks smooth it. At $\gamma = 5$ the residual is larger for two reasons. Late in the horizon the best response consumes several times the optimal rate, and the learned policies do not follow it. And REINFORCE and A2C under-invest: their risky share starts near 0.35 and drifts towards zero late in the horizon, an optimization failure, since the best response holds $\pistar$.
+
+\subsection{Predictable returns (E4)}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics{e4_hedging_horizon}
+\caption{Predictable returns (E4). Hedging demand at the start of the horizon and the long-run Sharpe ratio $\bar X$, against the horizon, for three correlations between stock returns and Sharpe-ratio shocks. Hedging demand is the risky weight minus the myopic (one-quarter optimal) weight. Solid segments: the exact optimum with quarterly decisions; dashed: the continuous-time solution of \citet{kim1996}.}
+\label{fig:e4}
+\end{figure}
+
+\begin{table}[tbp]
+\centering
+\caption{Predictable returns (E4, $\varrho = -0.93$): hedging demand at the start of the horizon and $X = \bar X$, and welfare loss (bps per year) of the agents and of two simpler strategies, the myopic investor (who times the market but does not hedge) and the unconditional investor (who ignores predictability). Reference losses have Monte Carlo standard errors of at most 9.2\,bps (unconditional) and 2.3\,bps (myopic).}
+\label{tab:e4}
+\small
+\begin{tabular}{@{}r rrrr rrrrr@{}}
+\toprule
+ & \multicolumn{4}{c}{Hedging demand at $t = 0$, $X = \bar X$} & \multicolumn{5}{c}{Welfare loss} \\
+\cmidrule(lr){2-5}\cmidrule(lr){6-10}
+$T$ & Optimal & REINF. & PPO & Pathw. & REINF. & PPO & Pathw. & Myopic & Uncond. \\
+\midrule
+1 & 0.17 & 0.31 & 0.23 & 0.18 & 20.9 & 11.5 & 0.98 & 5.0 & 575 \\
+5 & 0.67 & 0.77 & 0.68 & 0.69 & 34.3 & 11.7 & 0.29 & 63.5 & 720 \\
+10 & 0.79 & 0.94 & 0.85 & 0.80 & 37.8 & 11.6 & 0.22 & 101.3 & 773 \\
+20 & 0.81 & 0.97 & 0.86 & 0.81 & 41.8 & 13.3 & 1.14 & 128.4 & 806 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+We expected the hedging demand to be the hard part of this problem. It is not (\cref{fig:e4,tab:e4}). At $\varrho = -0.93$, at the start of the horizon and the average Sharpe ratio, PPO's hedging demand is within 0.06 of the optimum at every horizon, and REINFORCE and A2C overshoot it by 0.10--0.16. Both capture its growth with the horizon. Over 5 to 20 years a myopic investor loses 63--128\,bps per year and the unconditional investor 720--806; PPO loses 12--13\,bps, REINFORCE and A2C 34--42 and the pathwise reference less than 1.2. At one year, where hedging is worth only 5\,bps, the myopic rule beats every model-free agent. Where hedging motives are weak, the agents' errors outweigh them: with $\varrho = 0$ the myopic policy is all but optimal (at most 0.2\,bps), yet the model-free agents lose 5--12\,bps; at $\varrho = -0.5$, hedging is worth 10--15\,bps over 5 to 20 years, PPO (8--9\,bps) does slightly better than the myopic investor, and REINFORCE and A2C (18--19\,bps) do worse.
+
+By \cref{prop:kim-omberg} exploration noise does not bias the hedging demand, so the remaining errors are errors of estimation and optimization, and they have a clear structure:
+\begin{itemize}
+\item \emph{Flattening in the tails} (\cref{fig:e4-slices} in \cref{app:figures}). Two standard deviations above $\bar X$, where the optimal weight is about 6, the learned policies are too flat: at the start of the horizon PPO holds 0.7--1.0 less than the optimum, and REINFORCE and A2C 1.1--1.5 less, close to the myopic weight. Such Sharpe ratios are rare in the training data.
+\item \emph{No unwinding at the end.} The optimal hedging demand vanishes as the horizon approaches, since the last decision is myopic. In the last quarter of a 20-year horizon, at $\bar X$, PPO's hedging demand is still 0.46, and that of REINFORCE and A2C 0.64 (\cref{fig:e4-profiles}): the learned demand changes too slowly with the remaining time.
+\item \emph{A mid-horizon hump.} Around $\bar X$ the learned weights exceed the optimum most in the middle of long horizons (\cref{fig:e4-profiles,fig:e4-surfaces}). A hump of the same size, 0.10--0.18, appears at $\varrho = 0$, where there is nothing to hedge.
+\end{itemize}
+
+\subsection{Ablations and algorithm comparison (E5)}
+\label{sec:ablations}
+
+Each ablation changes one setting of the frozen configuration on the tasks where the agents fell short; \cref{fig:a2,fig:a3} in \cref{app:figures} show A2 and A3.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics{a1_exploration}
+\caption{Ablation A1: initial exploration noise in the consumption task ($\rho = 2\%$). Filled markers: welfare loss of the learned policies (IQM, 95\% CI). Hollow markers: the loss of the exact best response to each policy's final noise, the part of the loss due to exploration. REINFORCE learns its standard deviation from the initial value; PPO keeps it fixed. An initial standard deviation of 1 is the frozen configuration of E3.}
+\label{fig:a1}
+\end{figure}
+
+\paragraph{A1: exploration noise.}
+Re-training the consumption task with smaller initial noise confirms the explanation of \cref{sec:theory} (\cref{fig:a1}). With an initial standard deviation of 0.3 instead of 1, the losses fall from 110--780\,bps per year to 3--15\,bps, at $\gamma = 5$ as well, and the exploration part falls to 1--9\,bps. With 0.1, PPO, which keeps its standard deviation fixed, loses 2--4\,bps, with an exploration part below 0.1\,bps. REINFORCE, which learns its own, ends at about 20\,bps, with a learned risky share of 0.70 instead of 0.75 at $\gamma = 2$ and 0.24 instead of 0.30 at $\gamma = 5$: with so little noise it explores, and learns, more slowly. The failure of E3 is thus one of exploration noise, and of a tuning protocol that chose that noise on a task where it is harmless.
+
+\paragraph{A2: GAE $\lambda$.}
+With $\lambda < 1$, A2C bootstraps from its critic and no longer coincides with REINFORCE. Bootstrapping only hurts (\cref{fig:a2}). In the consumption task ($\gamma = 2$) A2C's loss rises from 109\,bps per year at $\lambda = 1$ to 110, 130 and 171 at $\lambda = 0.99$, 0.95 and 0.9, while the exploration part stays at 95--98\,bps; the critic's bias adds to the residual. With predictable returns (10 years, $\varrho = -0.93$), the loss rises from 38 to 38, 55 and 89\,bps, and the hedging demand at the start, already above the optimal 0.79, grows to 1.00, 1.19 and 1.32.
+
+\paragraph{A3: training budget.}
+With four times as many iterations (8.2 million episodes), the losses fall three- to six-fold (\cref{fig:a3}). With ten assets they go from 11.0 to 1.8\,bps per year for REINFORCE and from 8.5 to 2.1 for PPO; with predictable returns (10 years, $\varrho = -0.93$) from 37.8 to 11.6 for REINFORCE and from 11.6 to 2.2 for PPO. PPO's hedging demand at the start comes within 0.02 of the optimum, its weight two standard deviations above $\bar X$ rises from 5.20 to 5.69 (optimum 6.02), and its hedging demand at the last date falls from 0.25 to 0.09. The remaining errors of E2 and E4 are mostly a matter of samples.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics{e5_overview}
+\caption{Algorithm comparison (E5): welfare loss of every algorithm on a selection of tasks from each problem (IQM and 95\% CI over 10 seeds; log scale with a linear segment near zero).}
+\label{fig:e5}
+\end{figure}
+
+\paragraph{Algorithm comparison.}
+No model-free algorithm dominates (\cref{fig:e5}). PPO does best with predictable returns and with ten assets, and worst in consumption, where its fixed exploration noise costs the most; REINFORCE and A2C coincide everywhere. Their learning curves (\cref{fig:e5-curves}) reach a few bps per year within a few hundred thousand episodes on the one-asset problem, but are still falling at the end of the budget with ten assets and with predictable returns. The pathwise reference, which trains the same network on the same number of episodes, stays below 1.2\,bps per year on every task and learns faster on all but the one-asset problem, where every agent learns quickly. The gap between the two is the price of not knowing the model, not a limit of the network.

@@ -1,0 +1,18 @@
+\section{Evaluation protocol}
+\label{sec:protocol}
+
+\paragraph{Welfare loss.}
+The primary metric is the certainty-equivalent welfare loss of the evaluated (deterministic) policy relative to the exact optimum,
+\[
+\mathcal{L} = 10^{4} \times \frac{\log \mathrm{CE}^{*} - \log \mathrm{CE}^{\pi}}{T} \quad \text{basis points per year,}
+\]
+the riskless return per year the investor would give up by following the policy instead of the optimal one; in P3 the certainty equivalent is replaced by the wealth equivalent of \cref{sec:setup}. Both certainty equivalents are computed from Monte Carlo estimates of expected utility over $2^{17}$ simulated paths, starting from $W_0 = 1$ (and from stationary draws of $X_0$ in P4). Two variance-reduction devices make small losses measurable: the policy and the optimum face the same shocks (common random numbers), and every shock path is paired with its mirror image (antithetic variates). All runs are evaluated on the same shocks. The standard error, from the delta method applied to the paired per-path utilities, has a median over runs of 0.03\,bps per year in E1, 0.04 in E3 and 0.6 in E4, far below the differences we discuss.
+
+\paragraph{Policy diagnostics.}
+We also report the learned actions at representative states, the root-mean-square deviation of the learned from the optimal action over the states visited by the optimal investor, and, in P4, the hedging demand at every date and at the probe states $X = \bar X + z\,\sigma_X/\sqrt{2\kappa}$, $z \in \{-2, -1.5, \dots, 2\}$. By homogeneity no optimal policy depends on wealth, and we check that the learned ones do not either.
+
+\paragraph{Seeds and statistics.}
+Every configuration is trained with 10 seeds (0--9), which fix the network initialization and the training shocks. We aggregate over seeds with the interquartile mean (IQM) and report 95\% confidence intervals from a stratified bootstrap with 10,000 resamples \citep{agarwal2021}. Learning curves are evaluated every 25 iterations on $2^{14}$ paths; these intermediate evaluations share one set of shocks across iterations, so their errors are correlated over time, and we use them only to describe the course of training.
+
+\paragraph{Compute.}
+The reported experiments comprise 1,760 training runs: 40 on the development task, 1,480 in E1--E4 and 240 in the ablations. They took about 105 CPU-hours on a 10-core laptop, plus 8 for the 237 tuning runs. With several runs in parallel, a run on a one-year problem takes about 20 seconds for the pathwise reference, a minute for REINFORCE and A2C and four minutes for PPO, whose epochs multiply the gradient steps; PPO takes up to 26 minutes on the 20-year predictable-returns problem. The full pipeline, from training to figures, is reproduced by one command.

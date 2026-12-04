@@ -1,0 +1,99 @@
+\section{Benchmark problems}
+\label{sec:setup}
+
+All four problems share one structure. An investor with CRRA utility $U(W) = W^{1-\gamma}/(1-\gamma)$ (log utility for $\gamma = 1$) and relative risk aversion $\gamma$ trades a risk-free asset with rate $r$ and $n$ risky assets over a horizon of $T$ years, making $N$ decisions at the dates $t_k = k\dt$, $\dt = T/N$. At each date the investor observes the state
+\[
+s_k = (\tau_k, \log W_k, X_k), \qquad \tau_k = 1 - k/N,
+\]
+with the market state $X_k$ present only in the predictable-returns problem, and chooses the fraction of wealth $\pi_k \in \mathbb{R}^n$ held in the risky assets and, in the consumption problem, a consumption rate $c_k$ (a fraction of wealth per year). Initial wealth is $W_0 = 1$.
+
+\paragraph{Exact simulation.}
+The weights are held constant over each period and the portfolio is rebalanced continuously within it, as in continuous time. If the risky prices follow geometric Brownian motion with excess returns $e = \mu - r\mathbf{1}$ and covariance $\Sigma = LL\T$, wealth is then itself a geometric Brownian motion within the period, and log wealth evolves exactly as
+\begin{equation}
+\label{eq:wealth}
+\log W_{k+1} = \log W_k + \log(1 - c_k\dt) + \bigl(r + \pi_k\T e - \tfrac12 \pi_k\T\Sigma\pi_k\bigr)\dt + \sqrt{\dt}\,\pi_k\T L z_{k+1},
+\qquad z_{k+1} \sim \mathcal{N}(0, I),
+\end{equation}
+where consumption $C_k = c_k W_k \dt$ is paid at the start of the period ($c_k = 0$ without consumption). The simulator has no discretization error, so the exact optimum of the discrete-time problem, which we derive for every problem, is the optimum of the environment the agents interact with; it converges to the continuous-time solution as $\dt \to 0$. The environments are vectorized and differentiable PyTorch programs. Risky weights are clipped to $|\pi_i| \le 5$ (10 in the predictable-returns problem, whose optimal weights are larger), bounds that bind only in states the optimal investor rarely visits.
+
+\subsection{P1 and P2: Merton's problem with one and several risky assets}
+
+The investor maximizes $\E[U(W_N)]$; the reward is $U(W_N)$ at the last step and zero before. In continuous time the optimal policy is Merton's constant portfolio
+\begin{equation}
+\label{eq:merton}
+\pistar = \frac{1}{\gamma}\Sigma^{-1} e ,
+\end{equation}
+which for one asset is $(\mu - r)/(\gamma\sigma^2)$. By \eqref{eq:wealth} the period returns are i.i.d.\ and Gaussian in logs, and CRRA homogeneity removes wealth from the problem, so \eqref{eq:merton} is also the exact optimum in discrete time, at every date and wealth level (\cref{app:merton}). For a constant policy $\pi$, $\log W_N$ is Gaussian and the certainty equivalent $\mathrm{CE} = U^{-1}(\E[U(W_N)])$ satisfies $\log \mathrm{CE}(\pi) = \log W_0 + T\bigl(r + \pi\T e - \tfrac{\gamma}{2}\pi\T\Sigma\pi\bigr)$, so the welfare loss per year of using $\pi$ instead of $\pistar$ is exactly quadratic:
+\begin{equation}
+\label{eq:quadratic-loss}
+\frac{\log\mathrm{CE}(\pistar) - \log\mathrm{CE}(\pi)}{T} = \frac{\gamma}{2}\,(\pi - \pistar)\T\Sigma\,(\pi - \pistar).
+\end{equation}
+An error of 0.03 in the risky share of the development task below ($\gamma = 2$, $\sigma = 20\%$) costs 0.36\,bps per year. Welfare losses are therefore a demanding but forgiving metric: they make small policy errors look small, as they are to an investor.
+
+\paragraph{Tasks.}
+The \emph{development task}, used for all tuning, has one asset with $\mu = 8\%$, $\sigma = 20\%$, $r = 2\%$, $\gamma = 2$, $T = 1$ and monthly decisions ($N = 12$), so $\pistar = 0.75$. Experiment E1 varies $\gamma \in \{1, 1.5, 2, 3, 5, 8\}$, and the market over $\mu \in \{6, 8, 10\}\%$ and $\sigma \in \{15, 20, 30\}\%$ at $\gamma = 2$, which spans $\pistar$ from 0.22 to 1.78. Experiment E2 has two kinds of multi-asset markets. In the \emph{correlated pair}, two assets with $\sigma = 20\%$ and correlation 0.9 have expected returns of 8\% and 6\%; the second is a noisier, less rewarding copy of the first, and the optimal portfolio $(1.58, -0.92)$ shorts it even though its risk premium is positive. The \emph{one-factor markets} have $n \in \{2, 5, 10\}$ assets with betas drawn from $\mathcal{U}(0.6, 1.4)$, idiosyncratic volatilities from $\mathcal{U}(10\%, 25\%)$, a factor volatility of 16\%, a factor premium of 5\% and small alphas drawn from $\mathcal{N}(0, 0.5\%^2)$, so the optimal weights are asset-specific and some are negative.
+
+\subsection{P3: consumption and investment}
+
+The investor now maximizes discounted utility of consumption plus a bequest,
+\[
+\E\Bigl[\sum_{k=0}^{N-1} e^{-\rho t_k}\, U(c_k W_k)\,\dt + \varepsilon\, e^{-\rho T}\, U(W_N)\Bigr],
+\]
+with time preference rate $\rho$ and bequest weight $\varepsilon$, and receives the reward $e^{-\rho t_k} U(c_k W_k)\dt$ at every step. In continuous time \citep{merton1969,merton1971} the investor holds $\pistar$ of \eqref{eq:merton} and consumes the fraction $c^*(t) = 1/h(T - t)$ of wealth per year, with
+\[
+h(\tau) = \frac{1 - e^{-a\tau}}{a} + \varepsilon^{1/\gamma} e^{-a\tau},
+\qquad
+a = \frac{\rho - (1 - \gamma)\bigl(r + \theta^2/(2\gamma)\bigr)}{\gamma},
+\qquad
+\theta^2 = e\T\Sigma^{-1}e .
+\]
+In discrete time the value function is $V_k(W) = e^{-\rho t_k} h_k^{\gamma}\, U(W)$, and the Bellman equation has the exact solution (\cref{app:consumption})
+\begin{equation}
+\label{eq:consumption}
+\pi_k = \pistar, \qquad c_k = 1/h_k, \qquad h_N = \varepsilon^{1/\gamma}, \qquad h_k = \dt + e^{-a\dt} h_{k+1},
+\end{equation}
+a first-order discretization of $h' = 1 - ah$. The consumption action is $u$, with $c = e^{u}/T$, so the zero action consumes $1/T$; it is clipped so that $10^{-4} \le c \le 0.5/\dt$, which keeps a single step from consuming more than half of wealth. Experiment E3 uses the single asset of the development task, $\gamma \in \{1, 2, 5\}$, $\rho \in \{2\%, 8\%\}$, $\varepsilon = 1$, $T = 10$ years and quarterly decisions ($N = 40$); the optimal consumption rate rises from about 10\% to 80\% of wealth per year. Since $V_0(W) = h_0^{\gamma} U(W)$, an expected utility $v$ is worth the same as optimal investment from the \emph{wealth equivalent} $W^{\mathrm{eq}} = U^{-1}(v/h_0^{\gamma})$, and we measure the welfare loss as $(\log W_0 - \log W^{\mathrm{eq}})/T$ (with the analogous formula for $\gamma = 1$).
+
+\subsection{P4: predictable returns}
+
+There is one stock whose Sharpe ratio $X_t$ mean-reverts \citep{kim1996}:
+\[
+\frac{dS_t}{S_t} = (r + \sigma X_t)\,dt + \sigma\, dZ^S_t,
+\qquad
+dX_t = -\kappa\,(X_t - \bar X)\,dt + \sigma_X\, dZ^X_t,
+\qquad
+d\langle Z^S, Z^X\rangle_t = \varrho\, dt .
+\]
+With $\varrho < 0$, a fall in the stock comes with a rise in its future expected returns, so stock returns mean-revert. The investor observes $X_t$ and maximizes $\E[U(W_N)]$. With weights held constant over each period, the period's log return involves the integral of $X$ over the period; given $X_{t_k}$, this integral, the stock's Brownian increment and $X_{t_{k+1}}$ are jointly Gaussian with known moments, so the simulator is again exact. The initial $X_0$ is drawn from the stationary distribution $\mathcal{N}(\bar X, \sigma_X^2/(2\kappa))$.
+
+In continuous time the value function is exponential-quadratic in $X$, and the optimal weight splits into a myopic and an intertemporal hedging demand \citep{merton1973,kim1996,wachter2002}:
+\begin{equation}
+\label{eq:kim-omberg}
+\pistar(\tau, X) = \underbrace{\frac{X}{\gamma\sigma}}_{\text{myopic}} + \underbrace{\frac{\varrho\,\sigma_X}{\gamma\sigma}\bigl(b(\tau) + c(\tau) X\bigr)}_{\text{hedging}},
+\end{equation}
+where $b$ and $c$ solve Riccati equations in the remaining time $\tau$ (\cref{app:kim-omberg}). In discrete time the value function keeps the exponential-quadratic form, $V_k(W, x) = U(W) \exp(A_k + B_k x + C_k x^2/2)$; the Bellman equation reduces to a Gaussian integral of a quadratic form in $(1, x, \pi)$, so the optimal policy $\pistar_k(x)$ is affine in $x$ at every date and the coefficients follow an exact backward recursion. It agrees with value iteration on a grid to $10^{-14}$, and with \eqref{eq:kim-omberg} up to $O(\dt)$. We define the \emph{myopic} policy as the optimal policy of a single period, $\pi^{\mathrm{m}}(x) = \pistar_{N-1}(x)$, and the \emph{hedging demand} of any policy as its weight minus $\pi^{\mathrm{m}}$. We also report an \emph{unconditional} investor, who holds the myopic weight at $\bar X$ whatever $X$, and so ignores predictability.
+
+\begin{table}[t]
+\centering
+\caption{Calibration of the predictable-returns problem. Monthly estimates of \citet{barberis2000} and \citet{campbell1999}, as reported by \citet[footnote 3]{wachter2000}, and their annualized values; the stationary standard deviation of $X$ is $\sigma_X/\sqrt{2\kappa}$.}
+\label{tab:calibration}
+\small
+\begin{tabular}{llrr}
+\toprule
+Parameter & Symbol & Monthly & Annual \\
+\midrule
+Risk-free rate & $r$ & 0.0036 & 4.32\% \\
+Stock volatility & $\sigma$ & 0.0436 & 15.1\% \\
+Long-run Sharpe ratio & $\bar X$ & 0.0965 & 0.334 \\
+Mean-reversion speed & $\kappa$ & 0.0423 & 0.508 \\
+Volatility of the Sharpe ratio & $\sigma_X$ & 0.0404 & 0.485 \\
+Correlation of shocks & $\varrho$ & \multicolumn{2}{c}{$-0.93$ (also $-0.5$ and $0$)} \\
+\midrule
+Stationary s.d.\ of $X$ & & & 0.48 \\
+Half-life of shocks to $X$ & & & 1.4 years \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Tasks.}
+Experiment E4 uses the calibration of \cref{tab:calibration}, $\gamma = 2$, quarterly decisions and horizons $T \in \{1, 5, 10, 20\}$ years, at correlations $\varrho \in \{0, -0.5, -0.93\}$. The hedging demand grows with the horizon and with $|\varrho|$: at $\varrho = -0.93$ and $X = \bar X$, a 20-year investor holds 198\% of wealth in the stock, 81 percentage points more than the myopic investor. At $\varrho = 0$ the hedging demand vanishes in continuous time and is of order $\dt$ in discrete time, so the myopic policy is all but optimal. At $\bar X$ the discrete and continuous total weights agree to within 0.002, but the one-quarter myopic weight, 1.167, exceeds the instantaneous one, $\bar X/(\gamma\sigma) = 1.107$: within a quarter, shocks to $X$ with $\varrho < 0$ partly offset the stock's own shocks and lower the variance of the quarterly return. The discrete hedging demand is therefore about 0.06 smaller than its continuous counterpart, a difference of definition only.

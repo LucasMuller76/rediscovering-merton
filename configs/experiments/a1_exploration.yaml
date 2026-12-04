@@ -1,0 +1,16 @@
+# A1: exploration noise in the consumption task (E3, rho = 2%). Policy gradient
+# trains the stochastic policy it explores with, so it converges to the best
+# response to its own noise, which for gamma > 1 consumes too little. That shift
+# grows with the noise variance. Initial standard deviations 0.1, 0.3 and 1.0 (the
+# tuned value used in E3): REINFORCE learns its standard deviation from there, PPO
+# keeps it fixed. A2C, which coincides with REINFORCE at gae_lambda = 1, is left out.
+base: e3_consumption.yaml
+name: a1_exploration
+task:
+  rho: 0.02
+sweep:
+  seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+  grid:
+    task.gamma: [2.0, 5.0]
+    agent.init_std: [0.1, 0.3, 1.0]
+    agent.algo: [reinforce, ppo]
